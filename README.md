@@ -6,15 +6,17 @@ A fast, offline-first, cross-platform desktop Markdown workspace built with **Ta
 
 ## Screenshots
 
-> _Screenshot placeholders — replace with captures from your local build._
-
-| Developer Split View | Dashboard & Themes |
+| Split View — Dracula Theme | Split View — Sepia Paper Theme |
 | :---: | :---: |
-| `docs/screenshots/developer-split.png` | `docs/screenshots/dashboard-themes.png` |
+| ![Split Mode in Dracula Theme](screenshots/Screenshot%202026-12-01%20222440.png) | ![Split Mode in Sepia Paper Theme](screenshots/Screenshot%202026-12-01%20222502.png) |
 
-| LaTeX Math & Mermaid | Export Studio |
+| Code Mode — Developer Layout | Preview Mode — KaTeX Math Rendering |
 | :---: | :---: |
-| `docs/screenshots/math-mermaid.png` | `docs/screenshots/export-studio.png` |
+| ![Code Mode in Developer Layout](screenshots/Screenshot%202026-12-01%20222236.png) | ![Preview Mode with KaTeX Math Rendering](screenshots/Screenshot%202026-12-01%20222313.png) |
+
+| Theme Switcher (9 Built-In Themes) |
+| :---: |
+| ![Theme Switcher Dropdown](screenshots/Screenshot%202026-12-01%20222945.png) |
 
 ---
 
