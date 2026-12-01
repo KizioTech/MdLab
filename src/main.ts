@@ -1,0 +1,1594 @@
+import "./themes/themes.css";
+import "./themes/base.css";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { confirm, open, save } from "@tauri-apps/plugin-dialog";
+import { CodeEditor } from "./editor/CodeEditor";
+import { MarkdownPreview } from "./preview/MarkdownPreview";
+import type { MathRenderConfig } from "./preview/mathRenderer";
+import { TopBar } from "./components/TopBar";
+import { TabBar } from "./components/TabBar";
+import { FileTree } from "./components/FileTree";
+import { TocSidebar } from "./components/TocSidebar";
+import { EditorToolbar } from "./components/EditorToolbar";
+import { QuickSwitcher, type QuickSwitcherItem } from "./components/QuickSwitcher";
+import { SettingsModal } from "./components/SettingsModal";
+import { DashboardView } from "./components/DashboardView";
+import { ExportModal } from "./components/ExportModal";
+import { applyAppearanceSettings } from "./themes/themeManager";
+import type {
+  AppSettings,
+  DashboardCard,
+  ExternalFileEvent,
+  FileData,
+  LayoutPreset,
+  ProjectTree,
+  ProjectTreeChangedEvent,
+  RenderResult,
+  SplitOrientation,
+  TabDocument,
+  TexDetectionResult,
+  ThemeId,
+  TocItem,
+  ViewMode,
+} from "./types";
+
+const DEBOUNCE_RENDER_MS = 150;
+const AUTOSAVE_DELAY_MS = 1000;
+const SETTINGS_SAVE_DELAY_MS = 300;
+
+function normalizePath(p: string): string {
+  return p.replace(/[\\/]+/g, "\\").toLowerCase();
+}
+
+function parentDirOf(filePath: string): string | null {
+  const idx = Math.max(filePath.lastIndexOf("\\"), filePath.lastIndexOf("/"));
+  if (idx <= 0) {
+    return null;
+  }
+  return filePath.slice(0, idx);
+}
+
+function joinPath(dir: string, relative: string): string {
+  const cleanDir = dir.replace(/[\\/]+$/, "");
+  const cleanRel = relative.replace(/^[\\/]+/, "");
+  const sep = cleanDir.includes("\\") ? "\\" : "/";
+  return `${cleanDir}${sep}${cleanRel.split("/").join(sep)}`;
+}
+
+class MarkdownLabApp {
+  private readonly root: HTMLElement;
+  private readonly topBar: TopBar;
+  private readonly fileTree: FileTree;
+  private readonly sidebarDivider: HTMLElement;
+  private readonly tocSidebar: TocSidebar;
+  private readonly tocDivider: HTMLElement;
+  private readonly tabBar: TabBar;
+  private readonly externalBanner: HTMLElement;
+  private readonly externalBannerText: HTMLElement;
+  private readonly externalReloadBtn: HTMLButtonElement;
+  private readonly externalDismissBtn: HTMLButtonElement;
+  private readonly editorToolbar: EditorToolbar;
+  private readonly workspaceMain: HTMLElement;
+  private readonly editorPane: HTMLElement;
+  private readonly splitDivider: HTMLElement;
+  private readonly previewPane: HTMLElement;
+  private readonly dashboardView: DashboardView;
+  private readonly statusLeft: HTMLElement;
+  private readonly statusRight: HTMLElement;
+  private readonly statusStatsEl: HTMLElement;
+  private readonly mathBadgeButton: HTMLButtonElement;
+  private readonly quickSwitcher: QuickSwitcher;
+  private readonly settingsModal: SettingsModal;
+  private readonly exportModal: ExportModal;
+
+  private editor!: CodeEditor;
+  private preview!: MarkdownPreview;
+
+  private tabs: TabDocument[] = [];
+  private activeTabId: string | null = null;
+  private tabCounter = 0;
+
+  private project: ProjectTree | null = null;
+  private texDetection: TexDetectionResult | null = null;
+  private settingsPath = "";
+
+  private settings: AppSettings = {
+    recentProjects: [],
+    projectSessions: {},
+    projectMathConfigs: {},
+    lastProject: null,
+    looseTabs: [],
+    looseActiveTab: null,
+    viewMode: "split",
+    splitOrientation: "vertical",
+    layoutPreset: "developer",
+    theme: "system",
+    fontFamily: "sans",
+    editorFontSize: 14,
+    previewFontSize: 16,
+    lineHeight: 1.7,
+    contentWidth: 780,
+    themeOverrides: {},
+    autosave: false,
+    sidebarVisible: true,
+    sidebarWidth: 260,
+    tocVisible: true,
+    tocWidth: 240,
+    mathEngine: "builtin",
+    builtinMathEngine: "katex",
+    globalMacros: "",
+    globalPreamble: "",
+  };
+
+  private splitRatio = 0.5;
+  private renderTimer: number | null = null;
+  private autosaveTimer: number | null = null;
+  private settingsTimer: number | null = null;
+  private renderSeq = 0;
+  private previewDirtyInCodeMode = false;
+  private allowWindowClose = false;
+  private closePromptActive = false;
+  private scrollSyncLock: "editor" | "preview" | null = null;
+  private lastNonDashboardPreset: Exclude<LayoutPreset, "dashboard"> = "developer";
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+
+    const shell = document.createElement("div");
+    shell.className = "app-shell";
+
+    this.topBar = new TopBar({
+      onToggleSidebar: () => this.toggleSidebar(),
+      onToggleToc: () => this.toggleToc(),
+      onNewFile: () => this.newTab(),
+      onOpenFile: () => void this.openFileDialog(),
+      onOpenFolder: () => void this.openFolderDialog(),
+      onSelectRecentProject: (path) => void this.openProjectFolder(path, true),
+      onSaveFile: () => void this.saveActiveTab(false),
+      onOpenSample: () => void this.openSampleTab(),
+      onOpenQuickSwitcher: () => this.openQuickSwitcher(),
+      onOpenExport: () => this.openExportModal(),
+      onOpenSettings: () => this.openSettingsModal("appearance"),
+      onOpenAbout: () => this.openSettingsModal("about"),
+      onToggleAutosave: () => this.toggleAutosave(),
+      onToggleSplitOrientation: () => this.toggleSplitOrientation(),
+      onChangeMode: (mode) => this.setViewMode(mode),
+      onChangeTheme: (theme) => this.setTheme(theme),
+      onChangeLayoutPreset: (preset) => void this.applyLayoutPreset(preset, true),
+    });
+
+    const bodyFrame = document.createElement("div");
+    bodyFrame.className = "body-frame";
+
+    this.fileTree = new FileTree({
+      onOpenFolder: () => void this.openFolderDialog(),
+      onOpenProjectPath: (path) => void this.openProjectFolder(path, true),
+      onOpenFile: (path) => void this.openFileByPath(path),
+      onCreateFileInProject: (rel) => void this.createFileInProject(rel),
+      onRefreshProject: () => void this.refreshActiveProject(),
+    });
+
+    this.sidebarDivider = document.createElement("div");
+    this.sidebarDivider.className = "sidebar-divider";
+
+    const workspaceCol = document.createElement("div");
+    workspaceCol.className = "workspace-column";
+
+    this.tabBar = new TabBar({
+      onSelectTab: (id) => this.activateTab(id),
+      onCloseTab: (id) => void this.closeTab(id),
+      onNewTab: () => this.newTab(),
+    });
+
+    this.externalBanner = document.createElement("div");
+    this.externalBanner.className = "external-banner hidden";
+    this.externalBanner.setAttribute("role", "status");
+    this.externalBanner.setAttribute("aria-live", "polite");
+    this.externalBannerText = document.createElement("span");
+    const bannerActions = document.createElement("div");
+    bannerActions.className = "external-banner-actions";
+    this.externalReloadBtn = document.createElement("button");
+    this.externalReloadBtn.type = "button";
+    this.externalReloadBtn.className = "tb-btn primary-btn";
+    this.externalReloadBtn.textContent = "Reload from disk";
+    this.externalReloadBtn.addEventListener("click", () => void this.reloadActiveTabFromDisk());
+
+    this.externalDismissBtn = document.createElement("button");
+    this.externalDismissBtn.type = "button";
+    this.externalDismissBtn.className = "tb-btn";
+    this.externalDismissBtn.textContent = "Keep mine";
+    this.externalDismissBtn.addEventListener("click", () => this.dismissExternalBanner());
+
+    bannerActions.appendChild(this.externalReloadBtn);
+    bannerActions.appendChild(this.externalDismissBtn);
+    this.externalBanner.appendChild(this.externalBannerText);
+    this.externalBanner.appendChild(bannerActions);
+
+    this.editorToolbar = new EditorToolbar({
+      onHeading: (level) => this.editor.toggleHeading(level),
+      onBold: () => this.editor.wrapSelection("**", "**", "bold text"),
+      onItalic: () => this.editor.wrapSelection("*", "*", "italic text"),
+      onInlineCode: () => this.editor.wrapSelection("`", "`", "code"),
+      onBulletList: () => this.editor.toggleLinePrefix("- "),
+      onOrderedList: () => this.editor.toggleLinePrefix("1. "),
+      onTaskList: () => this.editor.toggleLinePrefix("- [ ] "),
+      onQuote: () => this.editor.toggleLinePrefix("> "),
+      onCodeBlock: () => this.editor.insertBlock("```\ncode\n```"),
+      onTable: () =>
+        this.editor.insertBlock("| Column 1 | Column 2 |\n| :--- | :--- |\n| Value 1 | Value 2 |"),
+      onLink: () => this.editor.wrapSelection("[", "](https://example.com)", "link text"),
+      onImage: () => this.editor.wrapSelection("![", "](path/to/image.png)", "alt text"),
+      onMath: () => this.editor.wrapSelection("$", "$", "E = mc^2"),
+      onFind: () => this.editor.openFind(),
+    });
+
+    this.workspaceMain = document.createElement("main");
+    this.workspaceMain.className = "workspace-main";
+
+    this.editorPane = document.createElement("section");
+    this.editorPane.className = "pane editor-pane";
+    this.editorPane.setAttribute("aria-label", "Markdown editor");
+
+    this.splitDivider = document.createElement("div");
+    this.splitDivider.className = "split-divider";
+    this.splitDivider.setAttribute("role", "separator");
+
+    this.previewPane = document.createElement("section");
+    this.previewPane.className = "pane preview-pane";
+    this.previewPane.setAttribute("aria-label", "Markdown preview");
+
+    this.workspaceMain.appendChild(this.editorPane);
+    this.workspaceMain.appendChild(this.splitDivider);
+    this.workspaceMain.appendChild(this.previewPane);
+
+    this.dashboardView = new DashboardView({
+      onOpenCard: async (path) => {
+        await this.openFileByPath(path, true);
+        await this.applyLayoutPreset(this.lastNonDashboardPreset, true);
+      },
+      onOpenFolder: () => void this.openFolderDialog(),
+      onOpenRecentProject: async (path) => {
+        const opened = await this.openProjectFolder(path, true);
+        if (opened) {
+          await this.refreshDashboard();
+        }
+      },
+      onExitDashboard: () => void this.applyLayoutPreset(this.lastNonDashboardPreset, true),
+    });
+
+    workspaceCol.appendChild(this.tabBar.element);
+    workspaceCol.appendChild(this.externalBanner);
+    workspaceCol.appendChild(this.editorToolbar.element);
+    workspaceCol.appendChild(this.workspaceMain);
+    workspaceCol.appendChild(this.dashboardView.element);
+
+    this.tocDivider = document.createElement("div");
+    this.tocDivider.className = "sidebar-divider";
+
+    this.tocSidebar = new TocSidebar({
+      onSelectHeading: (item) => this.jumpToHeading(item),
+    });
+
+    bodyFrame.appendChild(this.fileTree.element);
+    bodyFrame.appendChild(this.sidebarDivider);
+    bodyFrame.appendChild(workspaceCol);
+    bodyFrame.appendChild(this.tocDivider);
+    bodyFrame.appendChild(this.tocSidebar.element);
+
+    const statusBar = document.createElement("footer");
+    statusBar.className = "statusbar";
+    this.statusLeft = document.createElement("div");
+    this.statusLeft.className = "statusbar-group";
+    this.statusLeft.setAttribute("aria-live", "polite");
+    this.statusRight = document.createElement("div");
+    this.statusRight.className = "statusbar-group";
+
+    this.statusStatsEl = document.createElement("span");
+    this.mathBadgeButton = document.createElement("button");
+    this.mathBadgeButton.type = "button";
+    this.mathBadgeButton.className = "math-badge-btn";
+    this.mathBadgeButton.textContent = "Math: KaTeX";
+    this.mathBadgeButton.title = "Configure Math / LaTeX settings (Ctrl+,)";
+    this.mathBadgeButton.addEventListener("click", () => this.openSettingsModal("math"));
+
+    this.statusRight.appendChild(this.statusStatsEl);
+    this.statusRight.appendChild(this.mathBadgeButton);
+
+    statusBar.appendChild(this.statusLeft);
+    statusBar.appendChild(this.statusRight);
+
+    shell.appendChild(this.topBar.element);
+    shell.appendChild(bodyFrame);
+    shell.appendChild(statusBar);
+    this.root.appendChild(shell);
+
+    this.editor = new CodeEditor({
+      parent: this.editorPane,
+      initialContent: "",
+      onChange: (value) => this.handleEditorChange(value),
+    });
+    this.preview = new MarkdownPreview(this.previewPane, {
+      onOpenRelativeFile: (absPath) => void this.openFileByPath(absPath, true),
+    });
+
+    this.quickSwitcher = new QuickSwitcher({
+      onSelect: (path) => void this.openFileByPath(path),
+    });
+
+    this.settingsModal = new SettingsModal({
+      onApplySettings: (patch) => {
+        const prevThemeMode = document.documentElement.dataset.themeMode;
+        this.settings.mathEngine = patch.mathEngine;
+        this.settings.builtinMathEngine = patch.builtinMathEngine;
+        if (patch.scope === "project" && this.project) {
+          this.settings.projectMathConfigs[this.project.rootPath] = {
+            macros: patch.macros,
+            preamble: patch.preamble,
+          };
+        } else {
+          this.settings.globalMacros = patch.macros;
+          this.settings.globalPreamble = patch.preamble;
+        }
+
+        this.settings.theme = patch.theme;
+        this.settings.fontFamily = patch.fontFamily;
+        this.settings.editorFontSize = patch.editorFontSize;
+        this.settings.previewFontSize = patch.previewFontSize;
+        this.settings.lineHeight = patch.lineHeight;
+        this.settings.contentWidth = patch.contentWidth;
+        if (Object.keys(patch.themeOverrides).length > 0) {
+          this.settings.themeOverrides[patch.resolvedThemeKey] = patch.themeOverrides;
+        } else {
+          delete this.settings.themeOverrides[patch.resolvedThemeKey];
+        }
+
+        applyAppearanceSettings(this.settings);
+        this.topBar.setTheme(this.settings.theme);
+        this.refreshMathBadge();
+
+        if (patch.layoutPreset !== this.settings.layoutPreset) {
+          void this.applyLayoutPreset(patch.layoutPreset, false);
+        }
+
+        this.scheduleSettingsSave();
+        const active = this.getActiveTab();
+        const themeModeChanged = prevThemeMode !== document.documentElement.dataset.themeMode;
+        if (active && (themeModeChanged || patch.mathEngine !== undefined)) {
+          void this.renderNow(active.content);
+        }
+      },
+      onRescanTex: async () => {
+        this.texDetection = await invoke<TexDetectionResult>("detect_tex", { forceRescan: true });
+        this.refreshMathBadge();
+        return this.texDetection;
+      },
+      onClearTexCache: async () => {
+        return invoke<number>("clear_tex_cache");
+      },
+    });
+
+    this.exportModal = new ExportModal({
+      onPrintToPdf: () => this.printActiveDocument(),
+      getRenderedHtml: () => this.preview.getRenderedHtml(),
+      onRefreshProject: () => this.refreshActiveProject(),
+    });
+
+    this.initSidebarResize();
+    this.initTocResize();
+    this.initSplitDrag();
+    this.initSyncedScroll();
+    this.initKeyboardShortcuts();
+    this.initOsThemeListener();
+  }
+
+  async init(): Promise<void> {
+    try {
+      const [loaded, cfgPath] = await Promise.all([
+        invoke<AppSettings>("get_settings"),
+        invoke<string>("get_settings_path"),
+      ]);
+      this.settings = { ...this.settings, ...loaded };
+      this.settingsPath = cfgPath;
+    } catch {
+      // Keep default settings if config cannot be read yet.
+    }
+
+    if (this.settings.layoutPreset !== "dashboard") {
+      this.lastNonDashboardPreset = this.settings.layoutPreset;
+    }
+
+    applyAppearanceSettings(this.settings);
+    this.topBar.setTheme(this.settings.theme);
+    this.topBar.setLayoutPreset(this.settings.layoutPreset);
+    this.applySidebarState();
+    this.applyTocState();
+    this.topBar.setAutosave(this.settings.autosave);
+    this.setSplitOrientation(this.settings.splitOrientation, false);
+    this.setViewMode(this.settings.viewMode, false);
+    this.topBar.updateRecentProjects(this.settings.recentProjects, this.settings.lastProject);
+    this.refreshMathBadge();
+
+    void invoke<TexDetectionResult>("detect_tex", { forceRescan: false })
+      .then((det) => {
+        this.texDetection = det;
+        this.refreshMathBadge();
+        const active = this.getActiveTab();
+        if (active && this.settings.mathEngine !== "builtin") {
+          void this.renderNow(active.content);
+        }
+      })
+      .catch(() => {});
+
+    await this.setupEventListeners();
+
+    if (this.settings.lastProject) {
+      const opened = await this.openProjectFolder(this.settings.lastProject, true);
+      if (!opened && this.tabs.length === 0) {
+        await this.openSampleTab();
+      }
+    } else if (this.settings.looseTabs.length > 0) {
+      for (const tabPath of this.settings.looseTabs) {
+        await this.openFileByPath(tabPath, false);
+      }
+      if (this.settings.looseActiveTab) {
+        const match = this.tabs.find((t) => t.path === this.settings.looseActiveTab);
+        if (match) {
+          this.activateTab(match.id);
+        }
+      }
+      if (this.tabs.length === 0) {
+        await this.openSampleTab();
+      }
+    } else {
+      await this.openSampleTab();
+    }
+
+    if (this.settings.layoutPreset === "dashboard") {
+      await this.applyLayoutPreset("dashboard", false);
+    } else {
+      document.body.dataset.preset = this.settings.layoutPreset;
+    }
+
+    await this.syncWatches();
+  }
+
+  private initOsThemeListener(): void {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!mq) {
+      return;
+    }
+    mq.addEventListener("change", () => {
+      if (this.settings.theme === "system") {
+        applyAppearanceSettings(this.settings);
+        const active = this.getActiveTab();
+        if (active) {
+          void this.renderNow(active.content);
+        }
+      }
+    });
+  }
+
+  private setTheme(theme: ThemeId): void {
+    const prevMode = document.documentElement.dataset.themeMode;
+    this.settings.theme = theme;
+    applyAppearanceSettings(this.settings);
+    this.topBar.setTheme(theme);
+    this.scheduleSettingsSave();
+    const nextMode = document.documentElement.dataset.themeMode;
+    const active = this.getActiveTab();
+    if (active && prevMode !== nextMode) {
+      void this.renderNow(active.content);
+    }
+  }
+
+  private async applyLayoutPreset(preset: LayoutPreset, persist: boolean): Promise<void> {
+    this.settings.layoutPreset = preset;
+    this.topBar.setLayoutPreset(preset);
+    document.body.dataset.preset = preset;
+
+    if (preset !== "dashboard") {
+      this.lastNonDashboardPreset = preset;
+    }
+
+    const isDashboard = preset === "dashboard";
+    this.tabBar.element.classList.toggle("hidden", isDashboard);
+    this.workspaceMain.classList.toggle("hidden", isDashboard);
+    this.dashboardView.setVisible(isDashboard);
+
+    if (isDashboard) {
+      this.editorToolbar.setVisible(false);
+      this.settings.sidebarVisible = false;
+      this.settings.tocVisible = false;
+      this.applySidebarState();
+      this.applyTocState();
+      await this.refreshDashboard();
+    } else if (preset === "writer") {
+      this.settings.sidebarVisible = false;
+      this.settings.tocVisible = false;
+      this.applySidebarState();
+      this.applyTocState();
+      this.setViewMode("code", false);
+    } else if (preset === "reader") {
+      this.settings.sidebarVisible = false;
+      this.settings.tocVisible = true;
+      this.applySidebarState();
+      this.applyTocState();
+      this.setViewMode("preview", false);
+    } else {
+      // developer
+      this.settings.sidebarVisible = true;
+      this.settings.tocVisible = true;
+      this.applySidebarState();
+      this.applyTocState();
+      this.setViewMode("split", false);
+    }
+
+    if (persist) {
+      this.scheduleSettingsSave();
+    }
+  }
+
+  private async refreshDashboard(): Promise<void> {
+    if (!this.project) {
+      this.dashboardView.setData(null, [], this.settings.recentProjects);
+      return;
+    }
+    try {
+      const cards = await invoke<DashboardCard[]>("get_project_dashboard", {
+        rootPath: this.project.rootPath,
+      });
+      this.dashboardView.setData(this.project.rootName, cards, this.settings.recentProjects);
+    } catch {
+      this.dashboardView.setData(this.project.rootName, [], this.settings.recentProjects);
+    }
+  }
+
+  private getActiveBaseDir(): string | null {
+    const tab = this.getActiveTab();
+    if (tab?.path) {
+      return parentDirOf(tab.path);
+    }
+    return this.project?.rootPath ?? null;
+  }
+
+  private jumpToHeading(item: TocItem): void {
+    if (this.viewMode === "preview" || this.viewMode === "split") {
+      this.preview.scrollToAnchor(item.id);
+    }
+    if (this.viewMode === "code" || this.viewMode === "split") {
+      this.scrollSyncLock = "preview";
+      this.editor.scrollToLine(item.line);
+      window.requestAnimationFrame(() => {
+        this.scrollSyncLock = null;
+      });
+    }
+  }
+
+  private initSyncedScroll(): void {
+    const editorScroll = this.editor.getScrollDOM();
+    const previewScroll = this.preview.getScrollContainer();
+
+    editorScroll.addEventListener("scroll", () => {
+      const topLine = this.editor.getTopVisibleLine();
+      this.tocSidebar.setActiveLine(topLine);
+      if (this.viewMode !== "split" || this.scrollSyncLock === "preview") {
+        return;
+      }
+      this.scrollSyncLock = "editor";
+      this.preview.scrollToSourceLine(topLine);
+      window.requestAnimationFrame(() => {
+        this.scrollSyncLock = null;
+      });
+    });
+
+    previewScroll.addEventListener("scroll", () => {
+      const topLine = this.preview.getTopVisibleLine();
+      this.tocSidebar.setActiveLine(topLine);
+      if (this.viewMode !== "split" || this.scrollSyncLock === "editor") {
+        return;
+      }
+      this.scrollSyncLock = "preview";
+      this.editor.scrollToLine(topLine);
+      window.requestAnimationFrame(() => {
+        this.scrollSyncLock = null;
+      });
+    });
+  }
+
+  private getMathRenderConfig(): MathRenderConfig {
+    const projCfg = this.project
+      ? this.settings.projectMathConfigs[this.project.rootPath]
+      : undefined;
+    return {
+      mode: this.settings.mathEngine,
+      builtinEngine: this.settings.builtinMathEngine,
+      macros: projCfg?.macros ?? this.settings.globalMacros,
+      preamble: projCfg?.preamble ?? this.settings.globalPreamble,
+      texDetection: this.texDetection,
+    };
+  }
+
+  private setMathBadge(label: string, variant: "builtin" | "native" | "warn"): void {
+    this.mathBadgeButton.textContent = label;
+    this.mathBadgeButton.dataset.variant = variant;
+  }
+
+  private refreshMathBadge(): void {
+    const builtinLabel = this.settings.builtinMathEngine === "mathjax" ? "MathJax" : "KaTeX";
+    const det = this.texDetection;
+
+    if (this.settings.mathEngine === "builtin") {
+      if (det?.available) {
+        this.setMathBadge(`Math: ${builtinLabel} (${det.distribution} ready)`, "builtin");
+      } else {
+        this.setMathBadge(`Math: ${builtinLabel}`, "builtin");
+      }
+    } else if (this.settings.mathEngine === "native") {
+      if (det?.available) {
+        this.setMathBadge(`Math: ${det.distribution} (${det.preferredEngine})`, "native");
+      } else {
+        this.setMathBadge("Math: No TeX detected", "warn");
+      }
+    } else {
+      if (det?.available) {
+        this.setMathBadge(`Math: Auto (${det.distribution})`, "native");
+      } else {
+        this.setMathBadge(`Math: Auto (${builtinLabel})`, "builtin");
+      }
+    }
+  }
+
+  private openSettingsModal(initialTab: "appearance" | "math" | "about" = "appearance"): void {
+    this.settingsModal.open({
+      settings: this.settings,
+      projectRoot: this.project?.rootPath ?? null,
+      projectName: this.project?.rootName ?? null,
+      detection: this.texDetection,
+      settingsPath: this.settingsPath,
+      initialTab,
+    });
+  }
+
+  private openExportModal(): void {
+    void this.exportModal.open({
+      activeTab: this.getActiveTab(),
+      project: this.project,
+      openTabs: this.tabs,
+    });
+  }
+
+  private printActiveDocument(): void {
+    if (this.viewMode === "code") {
+      this.setViewMode("preview", false);
+    }
+    window.setTimeout(() => {
+      window.print();
+    }, 80);
+  }
+
+  private async setupEventListeners(): Promise<void> {
+    await listen<ExternalFileEvent>("fs:file-changed", (event) => {
+      this.handleExternalFileEvent(event.payload);
+    });
+
+    await listen<ProjectTreeChangedEvent>("fs:tree-changed", (event) => {
+      if (this.project && normalizePath(this.project.rootPath) === normalizePath(event.payload.rootPath)) {
+        void this.refreshActiveProject();
+      }
+    });
+
+    const appWindow = getCurrentWindow();
+    await appWindow.onCloseRequested((event) => {
+      if (this.allowWindowClose) {
+        return;
+      }
+      const hasDirty = this.tabs.some((t) => t.isDirty);
+      if (!hasDirty) {
+        this.recordCurrentSession();
+        void invoke("save_settings", { settings: this.settings }).catch(() => {});
+        return;
+      }
+      event.preventDefault();
+      if (!this.closePromptActive) {
+        void this.confirmAndCloseWindow();
+      }
+    });
+  }
+
+  private async confirmAndCloseWindow(): Promise<void> {
+    this.closePromptActive = true;
+    try {
+      const dirtyNames = this.tabs.filter((t) => t.isDirty).map((t) => t.name).join(", ");
+      const ok = await confirm(
+        `You have unsaved changes in: ${dirtyNames}. Close MarkdownLab and discard changes?`,
+        { title: "Unsaved Changes", kind: "warning" },
+      );
+      if (!ok) {
+        return;
+      }
+      this.recordCurrentSession();
+      try {
+        await invoke("save_settings", { settings: this.settings });
+      } catch {
+        // Best effort on close.
+      }
+      this.allowWindowClose = true;
+      try {
+        await getCurrentWindow().destroy();
+      } catch {
+        await invoke("force_close_window");
+      }
+    } finally {
+      this.closePromptActive = false;
+    }
+  }
+
+  private getActiveTab(): TabDocument | null {
+    if (!this.activeTabId) {
+      return null;
+    }
+    return this.tabs.find((t) => t.id === this.activeTabId) ?? null;
+  }
+
+  private nextTabId(): string {
+    this.tabCounter += 1;
+    return `tab-${this.tabCounter}`;
+  }
+
+  private saveActiveTabViewState(): void {
+    const current = this.getActiveTab();
+    if (!current) {
+      return;
+    }
+    current.editorState = this.editor.getState();
+    current.previewScrollTop = this.preview.getScrollTop();
+  }
+
+  private activateTab(tabId: string): void {
+    if (this.activeTabId === tabId) {
+      return;
+    }
+    this.saveActiveTabViewState();
+    const target = this.tabs.find((t) => t.id === tabId);
+    if (!target) {
+      return;
+    }
+    this.activeTabId = target.id;
+    if (!target.editorState) {
+      target.editorState = this.editor.createState(target.content);
+    }
+    this.editor.setState(target.editorState);
+
+    this.refreshChrome();
+    this.fileTree.setActiveFile(target.path);
+    void this.renderNow(target.content, target.previewScrollTop);
+    this.scheduleSettingsSave();
+  }
+
+  private addOrFocusTab(doc: Omit<TabDocument, "id" | "editorState" | "previewScrollTop">): void {
+    if (doc.path) {
+      const existing = this.tabs.find(
+        (t) => t.path !== null && normalizePath(t.path) === normalizePath(doc.path!),
+      );
+      if (existing) {
+        this.activateTab(existing.id);
+        return;
+      }
+    }
+
+    this.saveActiveTabViewState();
+    const tab: TabDocument = {
+      ...doc,
+      id: this.nextTabId(),
+      editorState: this.editor.createState(doc.content),
+      previewScrollTop: 0,
+    };
+    this.tabs.push(tab);
+    this.activeTabId = tab.id;
+    this.editor.setState(tab.editorState!);
+    this.refreshChrome();
+    this.fileTree.setActiveFile(tab.path);
+    void this.renderNow(tab.content, 0);
+    void this.syncWatches();
+    this.scheduleSettingsSave();
+  }
+
+  private newTab(): void {
+    if (this.settings.layoutPreset === "dashboard") {
+      void this.applyLayoutPreset(this.lastNonDashboardPreset, true);
+    }
+    this.addOrFocusTab({
+      path: null,
+      name: "Untitled.md",
+      content: "# Untitled\n\n",
+      savedContent: "",
+      isDirty: false,
+      isSample: false,
+      externalChange: null,
+    });
+    if (this.viewMode !== "preview") {
+      this.editor.focus();
+    }
+  }
+
+  private async openSampleTab(): Promise<void> {
+    if (this.settings.layoutPreset === "dashboard") {
+      await this.applyLayoutPreset(this.lastNonDashboardPreset, true);
+    }
+    const existingSample = this.tabs.find((t) => t.isSample);
+    if (existingSample) {
+      this.activateTab(existingSample.id);
+      return;
+    }
+    const sample = await invoke<string>("get_sample_markdown");
+    this.addOrFocusTab({
+      path: null,
+      name: "sample.md",
+      content: sample,
+      savedContent: sample,
+      isDirty: false,
+      isSample: true,
+      externalChange: null,
+    });
+  }
+
+  private async openFileDialog(): Promise<void> {
+    const selected = await open({
+      multiple: true,
+      filters: [{ name: "Markdown", extensions: ["md", "markdown", "mdx", "txt"] }],
+    });
+    if (!selected) {
+      return;
+    }
+    if (this.settings.layoutPreset === "dashboard") {
+      await this.applyLayoutPreset(this.lastNonDashboardPreset, true);
+    }
+    const paths = Array.isArray(selected) ? selected : [selected];
+    for (const p of paths) {
+      await this.openFileByPath(p, true);
+    }
+  }
+
+  private async openFileByPath(path: string, reportErrors = true): Promise<boolean> {
+    const existing = this.tabs.find(
+      (t) => t.path !== null && normalizePath(t.path) === normalizePath(path),
+    );
+    if (existing) {
+      this.activateTab(existing.id);
+      return true;
+    }
+
+    try {
+      const file = await invoke<FileData>("read_markdown_file", { path });
+      this.addOrFocusTab({
+        path: file.path,
+        name: file.name,
+        content: file.content,
+        savedContent: file.content,
+        isDirty: false,
+        isSample: false,
+        externalChange: null,
+      });
+      return true;
+    } catch (err) {
+      if (reportErrors) {
+        this.preview.showError(String(err));
+      }
+      return false;
+    }
+  }
+
+  private async openFolderDialog(): Promise<void> {
+    const selected = await open({
+      directory: true,
+      multiple: false,
+    });
+    if (!selected || Array.isArray(selected)) {
+      return;
+    }
+    await this.openProjectFolder(selected, true);
+  }
+
+  private async openProjectFolder(folderPath: string, restoreSession: boolean): Promise<boolean> {
+    if (this.project && normalizePath(this.project.rootPath) === normalizePath(folderPath)) {
+      return true;
+    }
+
+    const dirtyTabs = this.tabs.filter((t) => t.isDirty);
+    if (dirtyTabs.length > 0 && this.tabs.length > 0) {
+      const ok = await confirm(
+        `Discard unsaved changes in ${dirtyTabs.map((t) => t.name).join(", ")} and switch project?`,
+        { title: "Switch Project", kind: "warning" },
+      );
+      if (!ok) {
+        this.topBar.updateRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
+        return false;
+      }
+    }
+
+    this.recordCurrentSession();
+
+    try {
+      const scanned = await invoke<ProjectTree>("scan_project", { rootPath: folderPath });
+      this.project = scanned;
+
+      this.settings.recentProjects = [
+        scanned.rootPath,
+        ...this.settings.recentProjects.filter((p) => normalizePath(p) !== normalizePath(scanned.rootPath)),
+      ].slice(0, 15);
+      this.settings.lastProject = scanned.rootPath;
+
+      this.fileTree.setProject(scanned, this.settings.recentProjects);
+      this.topBar.updateRecentProjects(this.settings.recentProjects, scanned.rootPath);
+
+      this.tabs = [];
+      this.activeTabId = null;
+
+      if (restoreSession) {
+        const session = this.settings.projectSessions[scanned.rootPath];
+        if (session && session.openTabs.length > 0) {
+          for (const tabPath of session.openTabs) {
+            await this.openFileByPath(tabPath, false);
+          }
+          if (session.activeTab) {
+            const match = this.tabs.find(
+              (t) => t.path && normalizePath(t.path) === normalizePath(session.activeTab!),
+            );
+            if (match) {
+              this.activateTab(match.id);
+            }
+          }
+        }
+      }
+
+      if (this.tabs.length === 0 && scanned.files.length > 0) {
+        await this.openFileByPath(scanned.files[0].path, false);
+      }
+
+      this.refreshChrome();
+      await this.syncWatches();
+      if (this.settings.layoutPreset === "dashboard") {
+        await this.refreshDashboard();
+      }
+      this.scheduleSettingsSave();
+      return true;
+    } catch (err) {
+      this.preview.showError(`Could not open project folder: ${String(err)}`);
+      return false;
+    }
+  }
+
+  private async refreshActiveProject(): Promise<void> {
+    if (!this.project) {
+      return;
+    }
+    try {
+      const scanned = await invoke<ProjectTree>("scan_project", {
+        rootPath: this.project.rootPath,
+      });
+      this.project = scanned;
+      this.fileTree.setProject(scanned, this.settings.recentProjects);
+      if (this.settings.layoutPreset === "dashboard") {
+        await this.refreshDashboard();
+      }
+    } catch {
+      // Ignore transient refresh failures.
+    }
+  }
+
+  private async createFileInProject(relativeName: string): Promise<void> {
+    if (!this.project) {
+      return;
+    }
+    const cleanRel = /\.(md|markdown|mdx)$/i.test(relativeName)
+      ? relativeName
+      : `${relativeName}.md`;
+    const fullPath = joinPath(this.project.rootPath, cleanRel);
+    const title = cleanRel.split("/").pop()?.replace(/\.(md|markdown|mdx)$/i, "") ?? "Note";
+    try {
+      const created = await invoke<FileData>("create_markdown_file", {
+        path: fullPath,
+        content: `# ${title}\n\n`,
+      });
+      await this.refreshActiveProject();
+      this.addOrFocusTab({
+        path: created.path,
+        name: created.name,
+        content: created.content,
+        savedContent: created.content,
+        isDirty: false,
+        isSample: false,
+        externalChange: null,
+      });
+      this.editor.focus();
+    } catch (err) {
+      this.preview.showError(String(err));
+    }
+  }
+
+  private async closeTab(tabId: string): Promise<void> {
+    const idx = this.tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) {
+      return;
+    }
+    const tab = this.tabs[idx];
+    if (tab.isDirty) {
+      const ok = await confirm(`"${tab.name}" has unsaved changes. Close anyway?`, {
+        title: "Unsaved Changes",
+        kind: "warning",
+      });
+      if (!ok) {
+        return;
+      }
+    }
+
+    this.tabs.splice(idx, 1);
+
+    if (this.activeTabId === tabId) {
+      const next = this.tabs[idx] ?? this.tabs[idx - 1] ?? null;
+      this.activeTabId = next ? next.id : null;
+      if (next) {
+        if (!next.editorState) {
+          next.editorState = this.editor.createState(next.content);
+        }
+        this.editor.setState(next.editorState);
+        this.fileTree.setActiveFile(next.path);
+        void this.renderNow(next.content, next.previewScrollTop);
+      } else {
+        this.editor.setState(this.editor.createState(""));
+        this.fileTree.setActiveFile(null);
+        this.tocSidebar.setItems([]);
+        void this.preview.updateHtml(
+          "<p><em>No file open. Open a file from the sidebar or press Ctrl+N.</em></p>",
+          this.getMathRenderConfig(),
+          null,
+          false,
+        );
+      }
+    }
+
+    this.refreshChrome();
+    void this.syncWatches();
+    this.scheduleSettingsSave();
+  }
+
+  private async saveActiveTab(forceSaveAs: boolean): Promise<void> {
+    const tab = this.getActiveTab();
+    if (!tab) {
+      return;
+    }
+    await this.saveTab(tab, forceSaveAs);
+  }
+
+  private async saveTab(tab: TabDocument, forceSaveAs: boolean): Promise<void> {
+    let targetPath = forceSaveAs ? null : tab.path;
+    if (!targetPath) {
+      const chosen = await save({
+        defaultPath: this.project ? joinPath(this.project.rootPath, tab.name) : tab.name,
+        filters: [{ name: "Markdown", extensions: ["md", "markdown", "mdx"] }],
+      });
+      if (!chosen) {
+        return;
+      }
+      targetPath = chosen;
+    }
+
+    try {
+      const saved = await invoke<FileData>("write_markdown_file", {
+        path: targetPath,
+        content: tab.content,
+      });
+      tab.path = saved.path;
+      tab.name = saved.name;
+      tab.savedContent = saved.content;
+      tab.isDirty = false;
+      tab.isSample = false;
+      tab.externalChange = null;
+      this.refreshChrome();
+      this.fileTree.setActiveFile(tab.path);
+      void this.syncWatches();
+      if (this.project) {
+        void this.refreshActiveProject();
+      }
+      this.scheduleSettingsSave();
+    } catch (err) {
+      this.preview.showError(String(err));
+    }
+  }
+
+  private handleEditorChange(value: string): void {
+    const tab = this.getActiveTab();
+    if (!tab) {
+      return;
+    }
+    tab.content = value;
+    tab.isDirty = tab.path !== null
+      ? value !== tab.savedContent
+      : value.length > 0 && value !== tab.savedContent;
+
+    this.refreshChrome();
+    if (this.viewMode === "code") {
+      this.previewDirtyInCodeMode = true;
+    } else {
+      this.scheduleRender(value);
+    }
+
+    if (this.settings.autosave && tab.path !== null && tab.isDirty) {
+      this.scheduleAutosave(tab.id);
+    }
+  }
+
+  private scheduleRender(markdown: string): void {
+    if (this.renderTimer !== null) {
+      window.clearTimeout(this.renderTimer);
+    }
+    const len = markdown.length;
+    const delay = len > 1_000_000 ? 600 : len > 250_000 ? 300 : DEBOUNCE_RENDER_MS;
+    this.renderTimer = window.setTimeout(() => {
+      this.renderTimer = null;
+      void this.renderNow(markdown);
+    }, delay);
+  }
+
+  private async renderNow(markdown: string, restoreScrollTop?: number): Promise<void> {
+    const seq = ++this.renderSeq;
+    try {
+      const result = await invoke<RenderResult>("render_markdown", { markdown });
+      if (seq !== this.renderSeq) {
+        return;
+      }
+      this.tocSidebar.setItems(result.toc);
+      const mathCfg = this.getMathRenderConfig();
+      const baseDir = this.getActiveBaseDir();
+      if (restoreScrollTop !== undefined) {
+        await this.preview.updateHtml(result.html, mathCfg, baseDir, false);
+        this.preview.setScrollTop(restoreScrollTop);
+      } else {
+        await this.preview.updateHtml(result.html, mathCfg, baseDir, true);
+      }
+      this.statusStatsEl.textContent =
+        `${result.lineCount} lines · ${result.wordCount} words · ${result.mathSegments.length} math · View: ${this.viewMode}`;
+    } catch (err) {
+      if (seq === this.renderSeq) {
+        this.preview.showError(String(err));
+      }
+    }
+  }
+
+  private scheduleAutosave(tabId: string): void {
+    if (this.autosaveTimer !== null) {
+      window.clearTimeout(this.autosaveTimer);
+    }
+    this.autosaveTimer = window.setTimeout(() => {
+      this.autosaveTimer = null;
+      const target = this.tabs.find((t) => t.id === tabId);
+      if (target && target.path && target.isDirty) {
+        void this.saveTab(target, false);
+      }
+    }, AUTOSAVE_DELAY_MS);
+  }
+
+  private handleExternalFileEvent(ev: ExternalFileEvent): void {
+    const target = this.tabs.find(
+      (t) => t.path !== null && normalizePath(t.path) === normalizePath(ev.path),
+    );
+    if (!target) {
+      return;
+    }
+    if (ev.kind === "removed") {
+      target.externalChange = "removed";
+    } else if (ev.kind === "modified" || ev.kind === "created") {
+      target.externalChange = "modified";
+    }
+    this.refreshChrome();
+  }
+
+  private async reloadActiveTabFromDisk(): Promise<void> {
+    const tab = this.getActiveTab();
+    if (!tab || !tab.path) {
+      return;
+    }
+    if (tab.isDirty) {
+      const ok = await confirm(
+        `"${tab.name}" also has unsaved local edits. Reload from disk and lose local edits?`,
+        { title: "Reload File", kind: "warning" },
+      );
+      if (!ok) {
+        return;
+      }
+    }
+    try {
+      const file = await invoke<FileData>("read_markdown_file", { path: tab.path });
+      tab.content = file.content;
+      tab.savedContent = file.content;
+      tab.isDirty = false;
+      tab.externalChange = null;
+      tab.editorState = this.editor.createState(file.content);
+      this.editor.setState(tab.editorState);
+      this.refreshChrome();
+      void this.renderNow(file.content);
+    } catch (err) {
+      this.preview.showError(String(err));
+    }
+  }
+
+  private dismissExternalBanner(): void {
+    const tab = this.getActiveTab();
+    if (!tab) {
+      return;
+    }
+    tab.externalChange = null;
+    this.refreshChrome();
+  }
+
+  private openQuickSwitcher(): void {
+    const openPaths = new Set(
+      this.tabs.filter((t) => t.path !== null).map((t) => normalizePath(t.path!)),
+    );
+    const items: QuickSwitcherItem[] = [];
+
+    if (this.project) {
+      for (const file of this.project.files) {
+        items.push({
+          name: file.name,
+          subtitle: file.relativePath,
+          path: file.path,
+          isOpen: openPaths.has(normalizePath(file.path)),
+        });
+      }
+    } else {
+      for (const tab of this.tabs) {
+        if (tab.path) {
+          items.push({
+            name: tab.name,
+            subtitle: tab.path,
+            path: tab.path,
+            isOpen: true,
+          });
+        }
+      }
+    }
+
+    this.quickSwitcher.open(items);
+  }
+
+  private async syncWatches(): Promise<void> {
+    const openFiles = this.tabs
+      .map((t) => t.path)
+      .filter((p): p is string => p !== null);
+    try {
+      await invoke("update_watches", {
+        projectRoot: this.project?.rootPath ?? null,
+        openFiles,
+      });
+    } catch {
+      // Non-fatal if watch fails on unsupported path.
+    }
+  }
+
+  private recordCurrentSession(): void {
+    const openPaths = this.tabs
+      .map((t) => t.path)
+      .filter((p): p is string => p !== null);
+    const activePath = this.getActiveTab()?.path ?? null;
+
+    if (this.project) {
+      this.settings.projectSessions[this.project.rootPath] = {
+        openTabs: openPaths,
+        activeTab: activePath,
+      };
+    } else {
+      this.settings.looseTabs = openPaths;
+      this.settings.looseActiveTab = activePath;
+    }
+  }
+
+  private scheduleSettingsSave(): void {
+    this.recordCurrentSession();
+    if (this.settingsTimer !== null) {
+      window.clearTimeout(this.settingsTimer);
+    }
+    this.settingsTimer = window.setTimeout(() => {
+      this.settingsTimer = null;
+      void invoke("save_settings", { settings: this.settings }).catch(() => {});
+    }, SETTINGS_SAVE_DELAY_MS);
+  }
+
+  private refreshChrome(): void {
+    const tab = this.getActiveTab();
+    this.tabBar.render(this.tabs, this.activeTabId);
+
+    if (!tab) {
+      this.topBar.updateDocumentInfo("No file open", null, false, false);
+      this.externalBanner.classList.add("hidden");
+      this.statusLeft.textContent = this.project ? `Project: ${this.project.rootName}` : "No file open";
+      document.title = "MarkdownLab";
+      return;
+    }
+
+    this.topBar.updateDocumentInfo(tab.name, tab.path, tab.isDirty, tab.isSample);
+    const locationLabel = tab.path ?? (tab.isSample ? "Bundled sample.md" : "Unsaved tab");
+    this.statusLeft.textContent = tab.isDirty ? `${locationLabel} (modified)` : locationLabel;
+    document.title = `${tab.isDirty ? "● " : ""}${tab.name} — MarkdownLab`;
+
+    if (tab.externalChange === "modified") {
+      this.externalBannerText.textContent = `"${tab.name}" was modified externally on disk.`;
+      this.externalReloadBtn.hidden = false;
+      this.externalBanner.classList.remove("hidden");
+    } else if (tab.externalChange === "removed") {
+      this.externalBannerText.textContent = `"${tab.name}" was removed or renamed on disk.`;
+      this.externalReloadBtn.hidden = true;
+      this.externalBanner.classList.remove("hidden");
+    } else {
+      this.externalBanner.classList.add("hidden");
+    }
+  }
+
+  private toggleSidebar(): void {
+    this.settings.sidebarVisible = !this.settings.sidebarVisible;
+    this.applySidebarState();
+    this.scheduleSettingsSave();
+  }
+
+  private applySidebarState(): void {
+    const visible = this.settings.sidebarVisible;
+    this.fileTree.element.classList.toggle("hidden", !visible);
+    this.sidebarDivider.classList.toggle("hidden", !visible);
+    this.fileTree.element.style.width = `${this.settings.sidebarWidth}px`;
+    this.topBar.setSidebarVisible(visible);
+  }
+
+  private toggleToc(): void {
+    this.settings.tocVisible = !this.settings.tocVisible;
+    this.applyTocState();
+    this.scheduleSettingsSave();
+  }
+
+  private applyTocState(): void {
+    const visible = this.settings.tocVisible;
+    this.tocSidebar.element.classList.toggle("hidden", !visible);
+    this.tocDivider.classList.toggle("hidden", !visible);
+    this.tocSidebar.element.style.width = `${this.settings.tocWidth}px`;
+    this.topBar.setTocVisible(visible);
+  }
+
+  private toggleAutosave(): void {
+    this.settings.autosave = !this.settings.autosave;
+    this.topBar.setAutosave(this.settings.autosave);
+    this.scheduleSettingsSave();
+  }
+
+  private toggleSplitOrientation(): void {
+    const next: SplitOrientation =
+      this.settings.splitOrientation === "vertical" ? "horizontal" : "vertical";
+    this.setSplitOrientation(next, true);
+  }
+
+  private setSplitOrientation(orientation: SplitOrientation, persist: boolean): void {
+    this.settings.splitOrientation = orientation;
+    this.workspaceMain.classList.toggle("split-horizontal", orientation === "horizontal");
+    this.splitDivider.setAttribute(
+      "aria-orientation",
+      orientation === "vertical" ? "vertical" : "horizontal",
+    );
+    this.topBar.setSplitOrientation(orientation);
+    this.applySplitFlex();
+    if (persist) {
+      this.scheduleSettingsSave();
+    }
+  }
+
+  private setViewMode(mode: ViewMode, persist = true): void {
+    if (this.settings.layoutPreset === "dashboard") {
+      this.settings.layoutPreset = this.lastNonDashboardPreset;
+      this.topBar.setLayoutPreset(this.settings.layoutPreset);
+      document.body.dataset.preset = this.settings.layoutPreset;
+      this.tabBar.element.classList.remove("hidden");
+      this.workspaceMain.classList.remove("hidden");
+      this.dashboardView.setVisible(false);
+    }
+
+    this.settings.viewMode = mode;
+    this.topBar.setViewMode(mode);
+
+    const showEditor = mode === "code" || mode === "split";
+    const showPreview = mode === "preview" || mode === "split";
+
+    this.editorToolbar.setVisible(showEditor);
+    this.editorPane.classList.toggle("hidden", !showEditor);
+    this.previewPane.classList.toggle("hidden", !showPreview);
+    this.splitDivider.classList.toggle("hidden", mode !== "split");
+
+    this.applySplitFlex();
+    if (showPreview && this.previewDirtyInCodeMode) {
+      this.previewDirtyInCodeMode = false;
+      const active = this.getActiveTab();
+      if (active) {
+        void this.renderNow(active.content);
+      }
+    }
+    if (showEditor && !this.quickSwitcher.isOpen() && !this.settingsModal.isOpen()) {
+      this.editor.focus();
+    }
+    if (persist) {
+      this.scheduleSettingsSave();
+    }
+  }
+
+  private get viewMode(): ViewMode {
+    return this.settings.viewMode;
+  }
+
+  private applySplitFlex(): void {
+    if (this.viewMode === "split") {
+      this.editorPane.style.flex = `0 0 ${this.splitRatio * 100}%`;
+      this.previewPane.style.flex = "1 1 0%";
+    } else {
+      this.editorPane.style.flex = "1 1 0%";
+      this.previewPane.style.flex = "1 1 0%";
+    }
+  }
+
+  private initSidebarResize(): void {
+    let dragging = false;
+    this.sidebarDivider.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      dragging = true;
+      this.sidebarDivider.classList.add("dragging");
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) {
+        return;
+      }
+      const nextWidth = Math.min(480, Math.max(170, Math.round(e.clientX)));
+      this.settings.sidebarWidth = nextWidth;
+      this.fileTree.element.style.width = `${nextWidth}px`;
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!dragging) {
+        return;
+      }
+      dragging = false;
+      this.sidebarDivider.classList.remove("dragging");
+      this.scheduleSettingsSave();
+    });
+  }
+
+  private initTocResize(): void {
+    let dragging = false;
+    this.tocDivider.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      dragging = true;
+      this.tocDivider.classList.add("dragging");
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) {
+        return;
+      }
+      const nextWidth = Math.min(420, Math.max(160, Math.round(window.innerWidth - e.clientX)));
+      this.settings.tocWidth = nextWidth;
+      this.tocSidebar.element.style.width = `${nextWidth}px`;
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!dragging) {
+        return;
+      }
+      dragging = false;
+      this.tocDivider.classList.remove("dragging");
+      this.scheduleSettingsSave();
+    });
+  }
+
+  private initSplitDrag(): void {
+    let dragging = false;
+
+    this.splitDivider.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      dragging = true;
+      this.splitDivider.classList.add("dragging");
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) {
+        return;
+      }
+      const rect = this.workspaceMain.getBoundingClientRect();
+      if (this.settings.splitOrientation === "vertical") {
+        if (rect.width <= 0) {
+          return;
+        }
+        this.splitRatio = Math.min(0.8, Math.max(0.2, (e.clientX - rect.left) / rect.width));
+      } else {
+        if (rect.height <= 0) {
+          return;
+        }
+        this.splitRatio = Math.min(0.8, Math.max(0.2, (e.clientY - rect.top) / rect.height));
+      }
+      this.applySplitFlex();
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!dragging) {
+        return;
+      }
+      dragging = false;
+      this.splitDivider.classList.remove("dragging");
+    });
+  }
+
+  private initKeyboardShortcuts(): void {
+    window.addEventListener("keydown", (e) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+
+      if (key === ",") {
+        e.preventDefault();
+        this.openSettingsModal();
+      } else if (key === "e") {
+        e.preventDefault();
+        this.openExportModal();
+      } else if (key === "p") {
+        e.preventDefault();
+        this.openQuickSwitcher();
+      } else if (key === "b") {
+        e.preventDefault();
+        this.toggleSidebar();
+      } else if (key === "l" && e.shiftKey) {
+        e.preventDefault();
+        this.toggleToc();
+      } else if (key === "o" && e.shiftKey) {
+        e.preventDefault();
+        void this.openFolderDialog();
+      } else if (key === "o") {
+        e.preventDefault();
+        void this.openFileDialog();
+      } else if (key === "s") {
+        e.preventDefault();
+        void this.saveActiveTab(e.shiftKey);
+      } else if (key === "n") {
+        e.preventDefault();
+        this.newTab();
+      } else if (key === "w") {
+        e.preventDefault();
+        if (this.activeTabId) {
+          void this.closeTab(this.activeTabId);
+        }
+      } else if (key === "tab" && this.tabs.length > 1) {
+        e.preventDefault();
+        const curIdx = this.tabs.findIndex((t) => t.id === this.activeTabId);
+        const delta = e.shiftKey ? -1 : 1;
+        const nextIdx = (curIdx + delta + this.tabs.length) % this.tabs.length;
+        this.activateTab(this.tabs[nextIdx].id);
+      } else if (e.key === "1") {
+        e.preventDefault();
+        this.setViewMode("code");
+      } else if (e.key === "2") {
+        e.preventDefault();
+        this.setViewMode("split");
+      } else if (e.key === "3") {
+        e.preventDefault();
+        this.setViewMode("preview");
+      } else if (e.key === "\\") {
+        e.preventDefault();
+        const order: ViewMode[] = ["code", "split", "preview"];
+        const next = order[(order.indexOf(this.viewMode) + 1) % order.length];
+        this.setViewMode(next);
+      }
+    });
+  }
+}
+
+const appRoot = document.getElementById("app");
+if (appRoot) {
+  const app = new MarkdownLabApp(appRoot);
+  void app.init();
+}

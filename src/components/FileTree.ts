@@ -1,0 +1,299 @@
+import type { ProjectTree, TreeNode } from "../types";
+
+export interface FileTreeCallbacks {
+  onOpenFolder: () => void;
+  onOpenProjectPath: (path: string) => void;
+  onOpenFile: (path: string) => void;
+  onCreateFileInProject: (relativeName: string) => void;
+  onRefreshProject: () => void;
+}
+
+/**
+ * Collapsible project file tree sidebar with lazy folder expansion for large repositories.
+ */
+export class FileTree {
+  readonly element: HTMLElement;
+  private readonly callbacks: FileTreeCallbacks;
+  private readonly headerTitleEl: HTMLElement;
+  private readonly countBadgeEl: HTMLElement;
+  private readonly newFileBtn: HTMLButtonElement;
+  private readonly refreshBtn: HTMLButtonElement;
+  private readonly bodyEl: HTMLElement;
+
+  private project: ProjectTree | null = null;
+  private recentProjects: string[] = [];
+  private activeFilePath: string | null = null;
+  private readonly expandedDirs = new Set<string>();
+
+  constructor(callbacks: FileTreeCallbacks) {
+    this.callbacks = callbacks;
+
+    this.element = document.createElement("aside");
+    this.element.className = "sidebar";
+    this.element.setAttribute("aria-label", "Project files");
+
+    const header = document.createElement("div");
+    header.className = "sidebar-header";
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "sidebar-title-wrap";
+
+    this.headerTitleEl = document.createElement("span");
+    this.headerTitleEl.className = "sidebar-title";
+    this.headerTitleEl.textContent = "Workspace";
+
+    this.countBadgeEl = document.createElement("span");
+    this.countBadgeEl.className = "sidebar-count";
+    this.countBadgeEl.hidden = true;
+
+    titleWrap.appendChild(this.headerTitleEl);
+    titleWrap.appendChild(this.countBadgeEl);
+
+    const actions = document.createElement("div");
+    actions.className = "sidebar-actions";
+
+    this.newFileBtn = document.createElement("button");
+    this.newFileBtn.type = "button";
+    this.newFileBtn.className = "icon-btn";
+    this.newFileBtn.textContent = "+";
+    this.newFileBtn.title = "New Markdown file in project";
+    this.newFileBtn.disabled = true;
+    this.newFileBtn.addEventListener("click", () => this.promptNewFile());
+
+    this.refreshBtn = document.createElement("button");
+    this.refreshBtn.type = "button";
+    this.refreshBtn.className = "icon-btn";
+    this.refreshBtn.textContent = "↻";
+    this.refreshBtn.title = "Refresh project tree";
+    this.refreshBtn.disabled = true;
+    this.refreshBtn.addEventListener("click", () => this.callbacks.onRefreshProject());
+
+    const openFolderBtn = document.createElement("button");
+    openFolderBtn.type = "button";
+    openFolderBtn.className = "icon-btn";
+    openFolderBtn.textContent = "📁";
+    openFolderBtn.title = "Open folder as project (Ctrl+Shift+O)";
+    openFolderBtn.addEventListener("click", () => this.callbacks.onOpenFolder());
+
+    actions.appendChild(this.newFileBtn);
+    actions.appendChild(this.refreshBtn);
+    actions.appendChild(openFolderBtn);
+
+    header.appendChild(titleWrap);
+    header.appendChild(actions);
+
+    this.bodyEl = document.createElement("div");
+    this.bodyEl.className = "sidebar-body";
+
+    this.element.appendChild(header);
+    this.element.appendChild(this.bodyEl);
+
+    this.render();
+  }
+
+  setProject(project: ProjectTree | null, recentProjects: string[]): void {
+    const isNewRoot = project?.rootPath !== this.project?.rootPath;
+    this.project = project;
+    this.recentProjects = recentProjects;
+    if (isNewRoot) {
+      this.expandedDirs.clear();
+    }
+    this.render();
+  }
+
+  setActiveFile(path: string | null): void {
+    this.activeFilePath = path;
+    if (path && this.project && path.startsWith(this.project.rootPath)) {
+      this.expandAncestors(path);
+    }
+    this.render();
+  }
+
+  private expandAncestors(filePath: string): void {
+    if (!this.project) {
+      return;
+    }
+    const rel = filePath.slice(this.project.rootPath.length).replace(/^[\\/]+/, "");
+    const parts = rel.split(/[\\/]/);
+    parts.pop();
+    let acc = "";
+    for (const part of parts) {
+      acc = acc ? `${acc}/${part}` : part;
+      this.expandedDirs.add(acc);
+    }
+  }
+
+  private promptNewFile(): void {
+    if (!this.project) {
+      return;
+    }
+    const existingInput = this.bodyEl.querySelector(".new-file-inline");
+    if (existingInput) {
+      (existingInput.querySelector("input") as HTMLInputElement | null)?.focus();
+      return;
+    }
+
+    const row = document.createElement("div");
+    row.className = "new-file-inline";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "notes/new-note.md";
+    input.className = "new-file-input";
+
+    const submit = () => {
+      const value = input.value.trim();
+      row.remove();
+      if (value) {
+        this.callbacks.onCreateFileInProject(value);
+      }
+    };
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submit();
+      } else if (e.key === "Escape") {
+        row.remove();
+      }
+    });
+    input.addEventListener("blur", () => row.remove());
+
+    row.appendChild(input);
+    this.bodyEl.prepend(row);
+    input.focus();
+  }
+
+  private render(): void {
+    this.bodyEl.innerHTML = "";
+
+    if (!this.project) {
+      this.headerTitleEl.textContent = "Workspace";
+      this.countBadgeEl.hidden = true;
+      this.newFileBtn.disabled = true;
+      this.refreshBtn.disabled = true;
+
+      const empty = document.createElement("div");
+      empty.className = "sidebar-empty";
+
+      const p = document.createElement("p");
+      p.textContent = "No project folder open.";
+      empty.appendChild(p);
+
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "tb-btn primary-btn";
+      openBtn.textContent = "Open Folder…";
+      openBtn.addEventListener("click", () => this.callbacks.onOpenFolder());
+      empty.appendChild(openBtn);
+
+      if (this.recentProjects.length > 0) {
+        const recentTitle = document.createElement("div");
+        recentTitle.className = "recent-section-title";
+        recentTitle.textContent = "Recent Projects";
+        empty.appendChild(recentTitle);
+
+        const list = document.createElement("div");
+        list.className = "recent-list";
+        for (const projPath of this.recentProjects.slice(0, 8)) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "recent-item";
+          const folderName = projPath.split(/[\\/]/).filter(Boolean).pop() ?? projPath;
+          btn.textContent = folderName;
+          btn.title = projPath;
+          btn.addEventListener("click", () => this.callbacks.onOpenProjectPath(projPath));
+          list.appendChild(btn);
+        }
+        empty.appendChild(list);
+      }
+
+      this.bodyEl.appendChild(empty);
+      return;
+    }
+
+    this.headerTitleEl.textContent = this.project.rootName;
+    this.headerTitleEl.title = this.project.rootPath;
+    this.countBadgeEl.textContent = `${this.project.files.length}`;
+    this.countBadgeEl.hidden = false;
+    this.newFileBtn.disabled = false;
+    this.refreshBtn.disabled = false;
+
+    if (this.project.tree.length === 0) {
+      const none = document.createElement("div");
+      none.className = "sidebar-empty";
+      none.textContent = "No .md, .markdown, or .mdx files found.";
+      this.bodyEl.appendChild(none);
+      return;
+    }
+
+    const treeRoot = document.createElement("ul");
+    treeRoot.className = "tree-list";
+    treeRoot.setAttribute("role", "tree");
+    this.renderNodes(this.project.tree, treeRoot, 0);
+    this.bodyEl.appendChild(treeRoot);
+  }
+
+  private renderNodes(nodes: TreeNode[], container: HTMLElement, depth: number): void {
+    for (const node of nodes) {
+      const li = document.createElement("li");
+      li.setAttribute("role", "treeitem");
+      li.className = "tree-item";
+
+      if (node.isDir) {
+        const isExpanded = this.expandedDirs.has(node.relativePath);
+        li.setAttribute("aria-expanded", String(isExpanded));
+
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "tree-row tree-dir";
+        row.style.paddingLeft = `${10 + depth * 14}px`;
+
+        const chevron = document.createElement("span");
+        chevron.className = "tree-chevron";
+        chevron.textContent = isExpanded ? "▾" : "▸";
+
+        const label = document.createElement("span");
+        label.className = "tree-label";
+        label.textContent = node.name;
+
+        row.appendChild(chevron);
+        row.appendChild(label);
+        row.addEventListener("click", () => {
+          if (isExpanded) {
+            this.expandedDirs.delete(node.relativePath);
+          } else {
+            this.expandedDirs.add(node.relativePath);
+          }
+          this.render();
+        });
+        li.appendChild(row);
+
+        if (isExpanded && node.children.length > 0) {
+          const childList = document.createElement("ul");
+          childList.className = "tree-list";
+          childList.setAttribute("role", "group");
+          this.renderNodes(node.children, childList, depth + 1);
+          li.appendChild(childList);
+        }
+      } else {
+        const isActive = node.path === this.activeFilePath;
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = isActive ? "tree-row tree-file active" : "tree-row tree-file";
+        row.style.paddingLeft = `${24 + depth * 14}px`;
+        row.title = node.relativePath;
+
+        const label = document.createElement("span");
+        label.className = "tree-label";
+        label.textContent = node.name;
+        row.appendChild(label);
+
+        row.addEventListener("click", () => this.callbacks.onOpenFile(node.path));
+        li.appendChild(row);
+      }
+
+      container.appendChild(li);
+    }
+  }
+}

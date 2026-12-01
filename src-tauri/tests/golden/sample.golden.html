@@ -1,0 +1,104 @@
+<aside class="mdlab-frontmatter" aria-label="Document metadata"><div class="fm-header">Document Metadata</div><dl class="fm-grid"><dt class="fm-key">title</dt><dd class="fm-val">MarkdownLab Feature Showcase</dd><dt class="fm-key">author</dt><dd class="fm-val">MarkdownLab Engineering</dd><dt class="fm-key">date</dt><dd class="fm-val">2026-12-01</dd><dt class="fm-key">version</dt><dd class="fm-val">0.1.0</dd><dt class="fm-key">tags</dt><dd class="fm-val"><span class="fm-tags"><span class="fm-tag">markdown</span><span class="fm-tag">latex</span><span class="fm-tag">gfm</span><span class="fm-tag">mermaid</span><span class="fm-tag">workspace</span></span></dd></dl></aside>
+<h1 data-sourcepos="9:1-9:22"><a href="#markdownlab-showcase" aria-hidden="true" class="anchor" id="markdownlab-showcase"></a>MarkdownLab Showcase</h1>
+<p data-sourcepos="11:1-11:157">Welcome to <strong>MarkdownLab</strong> — a fast, offline-first Markdown workspace built with Rust (<code>comrak</code>), CodeMirror 6, KaTeX / MathJax / Native TeX, and Tauri v2.</p>
+<h2 data-sourcepos="13:1-13:33"><a href="#typography--inline-formatting" aria-hidden="true" class="anchor" id="typography--inline-formatting"></a>Typography &amp; Inline Formatting</h2>
+<p data-sourcepos="15:1-15:182">Write <strong>bold text</strong>, <em>italic text</em>, <em><strong>bold italic</strong></em>, <del>strikethrough</del>, <code>inline code</code>, and autolinks like <a href="https://commonmark.org">https://commonmark.org</a> or jump to <a href="#latex-mathematics">LaTeX Mathematics</a>.</p>
+<p data-sourcepos="17:1-17:115">You can include inline currency like $5 and $10 without accidentally triggering math mode, alongside footnotes<sup class="footnote-ref"><a href="#fn-1" id="fnref-1" data-footnote-ref>1</a></sup>.</p>
+<h3 data-sourcepos="21:1-21:19"><a href="#heading-level-3" aria-hidden="true" class="anchor" id="heading-level-3"></a>Heading Level 3</h3>
+<h4 data-sourcepos="23:1-23:20"><a href="#heading-level-4" aria-hidden="true" class="anchor" id="heading-level-4"></a>Heading Level 4</h4>
+<h2 data-sourcepos="25:1-25:22"><a href="#tables--task-lists" aria-hidden="true" class="anchor" id="tables--task-lists"></a>Tables &amp; Task Lists</h2>
+<table data-sourcepos="27:1-32:80">
+<thead>
+<tr data-sourcepos="27:1-27:28">
+<th data-sourcepos="27:2-27:10" align="left">Feature</th>
+<th data-sourcepos="27:12-27:19" align="center">Engine</th>
+<th data-sourcepos="27:21-27:27" align="right">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="29:1-29:41">
+<td data-sourcepos="29:2-29:19" align="left">CommonMark + GFM</td>
+<td data-sourcepos="29:21-29:30" align="center"><code>comrak</code></td>
+<td data-sourcepos="29:32-29:40" align="right">Phase 1</td>
+</tr>
+<tr data-sourcepos="30:1-30:65">
+<td data-sourcepos="30:2-30:31" align="left">Project Tree, Tabs &amp; Watcher</td>
+<td data-sourcepos="30:33-30:54" align="center"><code>walkdir</code> + <code>notify</code></td>
+<td data-sourcepos="30:56-30:64" align="right">Phase 2</td>
+</tr>
+<tr data-sourcepos="31:1-31:64">
+<td data-sourcepos="31:2-31:25" align="left">Offline &amp; Native LaTeX</td>
+<td data-sourcepos="31:27-31:53" align="center">KaTeX / MathJax / TeX SVG</td>
+<td data-sourcepos="31:55-31:63" align="right">Phase 3</td>
+</tr>
+<tr data-sourcepos="32:1-32:80">
+<td data-sourcepos="32:2-32:40" align="left">Highlighting, TOC, Callouts &amp; Mermaid</td>
+<td data-sourcepos="32:42-32:69" align="center"><code>highlight.js</code> + <code>mermaid</code></td>
+<td data-sourcepos="32:71-32:79" align="right">Phase 4</td>
+</tr>
+</tbody>
+</table>
+<ul data-sourcepos="34:1-39:0">
+<li data-sourcepos="34:1-34:57"><input type="checkbox" checked="" disabled="" /> Open project folders and switch files with <code>Ctrl+P</code></li>
+<li data-sourcepos="35:1-35:50"><input type="checkbox" checked="" disabled="" /> Live debounced preview with synced scrolling</li>
+<li data-sourcepos="36:1-36:55"><input type="checkbox" checked="" disabled="" /> Styled YAML front matter card and outline sidebar</li>
+<li data-sourcepos="37:1-37:46"><input type="checkbox" disabled="" /> Custom themes &amp; layout presets (Phase 5)</li>
+<li data-sourcepos="38:1-39:0"><input type="checkbox" disabled="" /> Single &amp; batch export (Phase 6)</li>
+</ul>
+<h2 data-sourcepos="40:1-40:21"><a href="#fenced-code-blocks" aria-hidden="true" class="anchor" id="fenced-code-blocks"></a>Fenced Code Blocks</h2>
+<pre data-sourcepos="42:1-49:3" lang="rust"><code>use comrak::{markdown_to_html, Options};
+
+pub fn render(input: &amp;str) -&gt; String {
+    let options = Options::default();
+    markdown_to_html(input, &amp;options)
+}
+</code></pre>
+<pre data-sourcepos="51:1-55:3" lang="typescript"><code>export function greet(name: string): string {
+  return `Welcome to MarkdownLab, ${name}!`;
+}
+</code></pre>
+<h2 data-sourcepos="57:1-57:25"><a href="#blockquotes--callouts" aria-hidden="true" class="anchor" id="blockquotes--callouts"></a>Blockquotes &amp; Callouts</h2>
+<blockquote data-sourcepos="59:1-59:61">
+<p data-sourcepos="59:3-59:61">A standard blockquote for citations, quotes, or side notes.</p>
+</blockquote>
+<div class="callout callout-note" data-sourcepos="61:1-62:81"><div class="callout-title"><span class="callout-badge">Note</span></div><div class="callout-body"><p data-sourcepos="61:3-62:81">Useful context that highlights key concepts in the Outline sidebar and preview.</p>
+</div></div>
+<div class="callout callout-tip" data-sourcepos="64:1-65:105"><div class="callout-title"><span class="callout-badge">Tip</span></div><div class="callout-body"><p data-sourcepos="64:3-65:105">Press <code>Ctrl+P</code> to fuzzy-jump across files or <code>Ctrl+,</code> to switch between KaTeX, MathJax, and native TeX.</p>
+</div></div>
+<div class="callout callout-important" data-sourcepos="67:1-68:85"><div class="callout-title"><span class="callout-badge">Important</span></div><div class="callout-body"><p data-sourcepos="67:3-68:85">Custom macros defined in Settings apply across both KaTeX and native TeX rendering.</p>
+</div></div>
+<div class="callout callout-warning" data-sourcepos="70:1-71:89"><div class="callout-title"><span class="callout-badge">Warning</span></div><div class="callout-body"><p data-sourcepos="70:3-71:89">External edits on disk are detected automatically with a non-destructive reload prompt.</p>
+</div></div>
+<div class="callout callout-caution" data-sourcepos="73:1-74:81"><div class="callout-title"><span class="callout-badge">Caution</span></div><div class="callout-body"><p data-sourcepos="73:3-74:81">Native TeX always runs inside an isolated temp sandbox with <code>-no-shell-escape</code>.</p>
+</div></div>
+<h2 data-sourcepos="76:1-76:20"><a href="#latex-mathematics" aria-hidden="true" class="anchor" id="latex-mathematics"></a>LaTeX Mathematics</h2>
+<p data-sourcepos="78:1-78:128">Inline math such as <span class="mdlab-math mdlab-math-inline" data-math-id="0" data-math-display="inline" data-math-tex="E = mc^2">E = mc^2</span>, <span class="mdlab-math mdlab-math-inline" data-math-id="1" data-math-display="inline" data-math-tex="\nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}">\nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}</span>, and <span class="mdlab-math mdlab-math-inline" data-math-id="2" data-math-display="inline" data-math-tex="a^2 + b^2 = c^2">a^2 + b^2 = c^2</span>.</p>
+<p data-sourcepos="80:1-80:33"><span class="mdlab-math mdlab-math-display" data-math-id="3" data-math-display="display" data-math-tex="\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}">\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}</span></p>
+<p data-sourcepos="82:1-82:33"><span class="mdlab-math mdlab-math-display" data-math-id="4" data-math-display="display" data-math-tex="\begin{align}
+\mathcal{L}\{f(t)\} &amp;= \int_0^\infty f(t) e^{-st}\,dt \\
+\mathbf{A} &amp;= \begin{pmatrix} 1 &amp; \lambda \\ 0 &amp; 1 \end{pmatrix}
+\end{align}">\begin{align}
+\mathcal{L}\{f(t)\} &amp;= \int_0^\infty f(t) e^{-st}\,dt \\
+\mathbf{A} &amp;= \begin{pmatrix} 1 &amp; \lambda \\ 0 &amp; 1 \end{pmatrix}
+\end{align}</span></p>
+<p data-sourcepos="84:1-84:33"><span class="mdlab-math mdlab-math-display" data-math-id="5" data-math-display="display" data-math-tex="f(x) = \begin{cases}
+x^2 &amp; \text{if } x \ge 0 \\
+-x &amp; \text{if } x &lt; 0
+\end{cases}">f(x) = \begin{cases}
+x^2 &amp; \text{if } x \ge 0 \\
+-x &amp; \text{if } x &lt; 0
+\end{cases}</span></p>
+<h2 data-sourcepos="86:1-86:18"><a href="#mermaid-diagram" aria-hidden="true" class="anchor" id="mermaid-diagram"></a>Mermaid Diagram</h2>
+<pre data-sourcepos="88:1-94:3" lang="mermaid"><code>flowchart LR
+    Editor[CodeMirror 6] --&gt;|&quot;150ms debounce&quot;| Comrak[Rust comrak AST]
+    Comrak --&gt;|&quot;HTML + TOC + FrontMatter&quot;| Preview[Sanitized Preview]
+    Preview --&gt; Math[KaTeX / Native TeX]
+    Preview --&gt; Diagrams[Mermaid SVG]
+</code></pre>
+<section data-sourcepos="19:1-20:0" class="footnotes" data-footnotes>
+<ol>
+<li data-sourcepos="19:1-20:0" id="fn-1">
+<p data-sourcepos="19:7-19:74">Footnotes appear cleanly at the bottom with working back-references. <a href="#fnref-1" class="footnote-backref" data-footnote-backref data-footnote-backref-idx="1" aria-label="Back to reference 1">↩</a></p>
+</li>
+</ol>
+</section>

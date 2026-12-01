@@ -1,0 +1,38 @@
+{
+  "name": "markdownlab",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cross-platform offline-first Markdown editor, reader, LaTeX math, and export workspace",
+  "author": "KizioTech - Josophat Makawa",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.8.0",
+    "@codemirror/lang-markdown": "^6.3.2",
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/language-data": "^6.5.1",
+    "@codemirror/search": "^6.5.10",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.36.5",
+    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/plugin-dialog": "^2.2.1",
+    "dompurify": "^3.2.5",
+    "highlight.js": "^11.12.0",
+    "katex": "^0.19.1",
+    "mathjax-full": "^3.2.1",
+    "mermaid": "^12.4.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0",
+    "@types/dompurify": "^3.2.0",
+    "@types/katex": "^0.16.8",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.6"
+  }
+}
