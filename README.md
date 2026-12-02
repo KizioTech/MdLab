@@ -2,6 +2,8 @@
 
 A fast, offline-first, cross-platform desktop Markdown workspace built with **Tauri v2**, **Rust** (`comrak`, `walkdir`, `notify`, `tokio`), **TypeScript**, **Vite**, and **CodeMirror 6**.
 
+Open a folder as a project, edit with a live preview, write LaTeX math and Mermaid diagrams, and export to HTML, PDF, or DOCX, all without an internet connection.
+
 ---
 
 ## Screenshots
@@ -14,10 +16,26 @@ A fast, offline-first, cross-platform desktop Markdown workspace built with **Ta
 | :---: | :---: |
 | ![Code Mode in Developer Layout](screenshots/Screenshot%202026-12-01%20222236.png) | ![Preview Mode with KaTeX Math Rendering](screenshots/Screenshot%202026-12-01%20222313.png) |
 
-| Theme Switcher (9 Built-In Themes) |
-| :---: |:--: |
-| ![Theme Switcher Dropdown](screenshots/Screenshot%202026-12-01%20222945.png) |!Real Math doc with KaTeX Math Rendering](<img width="960" height="540" alt="Screenshot 2026-12-02 080320" src="https://github.com/user-attachments/assets/9c72338c-fa66-43ea-8672-9f212a8fe327" />
-) |
+| Theme Switcher (8 Themes + System Auto) | Real-World Math Document |
+| :---: | :---: |
+| ![Theme Switcher Dropdown](screenshots/Screenshot%202026-12-01%20222945.png) | ![Math document with KaTeX rendering](https://github.com/user-attachments/assets/9c72338c-fa66-43ea-8672-9f212a8fe327) |
+
+---
+
+## Download
+
+Grab the latest installer for your platform from the [Releases page](https://github.com/KizioTech/MdLab/releases/latest):
+
+| Platform | Installer |
+| :--- | :--- |
+| **Windows** | `.msi` or `.exe` (NSIS) |
+| **macOS** | `.dmg` |
+| **Linux** | `.AppImage` or `.deb` |
+
+MarkdownLab works fully on its own. Two optional tools unlock extra features:
+
+- **Pandoc** for DOCX export and Pandoc-based PDF export (built-in Print-to-PDF works without it).
+- **TeX Live** or **MiKTeX** (with `dvisvgm`) for Native TeX math rendering.
 
 ---
 
@@ -71,6 +89,13 @@ A fast, offline-first, cross-platform desktop Markdown workspace built with **Ta
 ---
 
 ## Building from Source
+
+```bash
+git clone https://github.com/KizioTech/MdLab.git
+cd MdLab
+npm install
+npx tauri dev
+```
 
 ### Prerequisites (All Platforms)
 - **Rust** (stable, `rustc >= 1.80`) + `cargo`
