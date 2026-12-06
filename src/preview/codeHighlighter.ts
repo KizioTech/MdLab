@@ -1,5 +1,11 @@
 import hljs from "highlight.js";
 
+/** Returns the bundled highlight.js language identifiers plus MarkdownLab fence aliases. */
+export function getSupportedCodeLanguages(): string[] {
+  const combined = new Set<string>(["text", "mermaid", "latex", ...hljs.listLanguages()]);
+  return Array.from(combined).sort((a, b) => a.localeCompare(b));
+}
+
 /**
  * Applies highlight.js syntax highlighting to fenced code blocks (skipping `mermaid`),
  * and adds a language label + Copy button header to each block.

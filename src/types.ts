@@ -127,6 +127,7 @@ export interface AppSettings {
   contentWidth: number;
   themeOverrides: Record<string, ThemeColorOverrides>;
   autosave: boolean;
+  loadRemoteImages: boolean;
   sidebarVisible: boolean;
   sidebarWidth: number;
   tocVisible: boolean;
@@ -223,6 +224,9 @@ export interface AppInfo {
   description: string;
   releaseNotes: string;
   credits: string;
+  os: string;
+  arch: string;
+  webviewVersion: string;
 }
 
 export interface TabDocument {

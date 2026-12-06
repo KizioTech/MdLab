@@ -13,9 +13,17 @@ import { FileTree } from "./components/FileTree";
 import { TocSidebar } from "./components/TocSidebar";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { QuickSwitcher, type QuickSwitcherItem } from "./components/QuickSwitcher";
-import { SettingsModal } from "./components/SettingsModal";
+import { SettingsModal, type SettingsPatch, type SettingsPreviewPatch, type SettingsSection } from "./components/SettingsModal";
+import { AppInfoModal } from "./components/AppInfoModal";
 import { DashboardView } from "./components/DashboardView";
 import { ExportModal } from "./components/ExportModal";
+import { TableDialog } from "./components/dialogs/TableDialog";
+import { LinkDialog } from "./components/dialogs/LinkDialog";
+import { ImageDialog } from "./components/dialogs/ImageDialog";
+import { CodeDialog } from "./components/dialogs/CodeDialog";
+import { MathDialog } from "./components/dialogs/MathDialog";
+import { findTableAtLine } from "./utils/tableModel";
+import { relativePathFrom } from "./utils/markdownPaths";
 import { applyAppearanceSettings } from "./themes/themeManager";
 import type {
   AppSettings,
@@ -81,7 +89,13 @@ class MarkdownLabApp {
   private readonly mathBadgeButton: HTMLButtonElement;
   private readonly quickSwitcher: QuickSwitcher;
   private readonly settingsModal: SettingsModal;
+  private readonly appInfoModal: AppInfoModal;
   private readonly exportModal: ExportModal;
+  private readonly tableDialog: TableDialog;
+  private readonly linkDialog: LinkDialog;
+  private readonly imageDialog: ImageDialog;
+  private readonly codeDialog: CodeDialog;
+  private readonly mathDialog: MathDialog;
 
   private editor!: CodeEditor;
   private preview!: MarkdownPreview;
@@ -112,6 +126,7 @@ class MarkdownLabApp {
     contentWidth: 780,
     themeOverrides: {},
     autosave: false,
+    loadRemoteImages: true,
     sidebarVisible: true,
     sidebarWidth: 260,
     tocVisible: true,
@@ -132,6 +147,9 @@ class MarkdownLabApp {
   private closePromptActive = false;
   private scrollSyncLock: "editor" | "preview" | null = null;
   private lastNonDashboardPreset: Exclude<LayoutPreset, "dashboard"> = "developer";
+  private settingsPreviewSnapshot: SettingsPreviewPatch | null = null;
+  private pendingPreviewMarkdown: string | null = null;
+  private currentToc: TocItem[] = [];
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -151,7 +169,7 @@ class MarkdownLabApp {
       onOpenQuickSwitcher: () => this.openQuickSwitcher(),
       onOpenExport: () => this.openExportModal(),
       onOpenSettings: () => this.openSettingsModal("appearance"),
-      onOpenAbout: () => this.openSettingsModal("about"),
+      onOpenAbout: () => void this.appInfoModal.open(),
       onToggleAutosave: () => this.toggleAutosave(),
       onToggleSplitOrientation: () => this.toggleSplitOrientation(),
       onChangeMode: (mode) => this.setViewMode(mode),
@@ -215,12 +233,12 @@ class MarkdownLabApp {
       onOrderedList: () => this.editor.toggleLinePrefix("1. "),
       onTaskList: () => this.editor.toggleLinePrefix("- [ ] "),
       onQuote: () => this.editor.toggleLinePrefix("> "),
-      onCodeBlock: () => this.editor.insertBlock("```\ncode\n```"),
-      onTable: () =>
-        this.editor.insertBlock("| Column 1 | Column 2 |\n| :--- | :--- |\n| Value 1 | Value 2 |"),
-      onLink: () => this.editor.wrapSelection("[", "](https://example.com)", "link text"),
-      onImage: () => this.editor.wrapSelection("![", "](path/to/image.png)", "alt text"),
-      onMath: () => this.editor.wrapSelection("$", "$", "E = mc^2"),
+      onCodeBlock: () => this.openCodeDialog(),
+      onTable: () => this.openTableDialog(),
+      onEditTable: () => this.editTableAtCursor(),
+      onLink: () => this.openLinkDialog(),
+      onImage: () => this.openImageDialog(),
+      onMath: () => this.openMathDialog(),
       onFind: () => this.editor.openFind(),
     });
 
@@ -308,9 +326,27 @@ class MarkdownLabApp {
       parent: this.editorPane,
       initialContent: "",
       onChange: (value) => this.handleEditorChange(value),
+      onPasteImage: (file) => this.savePastedImage(file),
     });
     this.preview = new MarkdownPreview(this.previewPane, {
       onOpenRelativeFile: (absPath) => void this.openFileByPath(absPath, true),
+      resolveProjectPath: (rootRelative) => {
+        if (!this.project) {
+          return null;
+        }
+        return joinPath(this.project.rootPath, rootRelative);
+      },
+      onReplaceLines: (startLine, endLine, markdown) => {
+        this.editor.replaceLines(startLine, endLine, markdown);
+      },
+      onTableEditStateChange: (editing) => {
+        if (!editing && this.pendingPreviewMarkdown !== null) {
+          const pending = this.pendingPreviewMarkdown;
+          this.pendingPreviewMarkdown = null;
+          void this.renderNow(pending);
+        }
+      },
+      onInsertTableRequested: () => this.openTableDialog(),
     });
 
     this.quickSwitcher = new QuickSwitcher({
@@ -318,47 +354,9 @@ class MarkdownLabApp {
     });
 
     this.settingsModal = new SettingsModal({
-      onApplySettings: (patch) => {
-        const prevThemeMode = document.documentElement.dataset.themeMode;
-        this.settings.mathEngine = patch.mathEngine;
-        this.settings.builtinMathEngine = patch.builtinMathEngine;
-        if (patch.scope === "project" && this.project) {
-          this.settings.projectMathConfigs[this.project.rootPath] = {
-            macros: patch.macros,
-            preamble: patch.preamble,
-          };
-        } else {
-          this.settings.globalMacros = patch.macros;
-          this.settings.globalPreamble = patch.preamble;
-        }
-
-        this.settings.theme = patch.theme;
-        this.settings.fontFamily = patch.fontFamily;
-        this.settings.editorFontSize = patch.editorFontSize;
-        this.settings.previewFontSize = patch.previewFontSize;
-        this.settings.lineHeight = patch.lineHeight;
-        this.settings.contentWidth = patch.contentWidth;
-        if (Object.keys(patch.themeOverrides).length > 0) {
-          this.settings.themeOverrides[patch.resolvedThemeKey] = patch.themeOverrides;
-        } else {
-          delete this.settings.themeOverrides[patch.resolvedThemeKey];
-        }
-
-        applyAppearanceSettings(this.settings);
-        this.topBar.setTheme(this.settings.theme);
-        this.refreshMathBadge();
-
-        if (patch.layoutPreset !== this.settings.layoutPreset) {
-          void this.applyLayoutPreset(patch.layoutPreset, false);
-        }
-
-        this.scheduleSettingsSave();
-        const active = this.getActiveTab();
-        const themeModeChanged = prevThemeMode !== document.documentElement.dataset.themeMode;
-        if (active && (themeModeChanged || patch.mathEngine !== undefined)) {
-          void this.renderNow(active.content);
-        }
-      },
+      onApplySettings: (patch) => this.applySettingsPatch(patch),
+      onPreviewSettings: (patch) => this.previewSettings(patch),
+      onCancelPreview: () => this.cancelSettingsPreview(),
       onRescanTex: async () => {
         this.texDetection = await invoke<TexDetectionResult>("detect_tex", { forceRescan: true });
         this.refreshMathBadge();
@@ -367,7 +365,23 @@ class MarkdownLabApp {
       onClearTexCache: async () => {
         return invoke<number>("clear_tex_cache");
       },
+      onOpenSettingsFolder: () => {
+        void invoke("open_settings_folder").catch((error) => {
+          this.preview.showError(`Could not open settings folder: ${String(error)}`);
+        });
+      },
+      onOpenExport: () => this.openExportModal(),
     });
+
+    this.appInfoModal = new AppInfoModal();
+    this.tableDialog = new TableDialog();
+    this.linkDialog = new LinkDialog();
+    this.imageDialog = new ImageDialog({
+      copyIntoProject: (absolutePath) => this.copyImageIntoProject(absolutePath),
+      allowAssetDir: (dirPath) => this.allowAssetDir(dirPath),
+    });
+    this.codeDialog = new CodeDialog();
+    this.mathDialog = new MathDialog();
 
     this.exportModal = new ExportModal({
       onPrintToPdf: () => this.printActiveDocument(),
@@ -401,6 +415,7 @@ class MarkdownLabApp {
 
     applyAppearanceSettings(this.settings);
     this.topBar.setTheme(this.settings.theme);
+    this.preview.setLoadRemoteImages(this.settings.loadRemoteImages !== false);
     this.topBar.setLayoutPreset(this.settings.layoutPreset);
     this.applySidebarState();
     this.applyTocState();
@@ -509,7 +524,8 @@ class MarkdownLabApp {
       this.settings.tocVisible = false;
       this.applySidebarState();
       this.applyTocState();
-      this.setViewMode("code", false);
+      // Writer uses the rendered preview so tables and blocks can be edited in place.
+      this.setViewMode("preview", false);
     } else if (preset === "reader") {
       this.settings.sidebarVisible = false;
       this.settings.tocVisible = true;
@@ -640,15 +656,261 @@ class MarkdownLabApp {
     }
   }
 
-  private openSettingsModal(initialTab: "appearance" | "math" | "about" = "appearance"): void {
+  private openSettingsModal(initialSection: SettingsSection = "appearance"): void {
+    this.settingsPreviewSnapshot = this.currentPreviewPatch();
     this.settingsModal.open({
       settings: this.settings,
       projectRoot: this.project?.rootPath ?? null,
       projectName: this.project?.rootName ?? null,
       detection: this.texDetection,
       settingsPath: this.settingsPath,
-      initialTab,
+      initialSection,
     });
+  }
+
+  private currentPreviewPatch(): SettingsPreviewPatch {
+    return {
+      theme: this.settings.theme,
+      fontFamily: this.settings.fontFamily,
+      editorFontSize: this.settings.editorFontSize,
+      previewFontSize: this.settings.previewFontSize,
+      lineHeight: this.settings.lineHeight,
+      contentWidth: this.settings.contentWidth,
+      loadRemoteImages: this.settings.loadRemoteImages,
+    };
+  }
+
+  private previewSettings(patch: SettingsPreviewPatch): void {
+    this.settings.theme = patch.theme;
+    this.settings.fontFamily = patch.fontFamily;
+    this.settings.editorFontSize = patch.editorFontSize;
+    this.settings.previewFontSize = patch.previewFontSize;
+    this.settings.lineHeight = patch.lineHeight;
+    this.settings.contentWidth = patch.contentWidth;
+    this.settings.loadRemoteImages = patch.loadRemoteImages;
+
+    applyAppearanceSettings(this.settings);
+    this.topBar.setTheme(patch.theme);
+    this.preview.setLoadRemoteImages(patch.loadRemoteImages);
+
+    const active = this.getActiveTab();
+    if (active) {
+      if (this.viewMode === "code") {
+        this.previewDirtyInCodeMode = true;
+      } else {
+        this.scheduleRender(active.content);
+      }
+    }
+  }
+
+  private cancelSettingsPreview(): void {
+    if (!this.settingsPreviewSnapshot) {
+      return;
+    }
+    this.settings.theme = this.settingsPreviewSnapshot.theme;
+    this.settings.fontFamily = this.settingsPreviewSnapshot.fontFamily;
+    this.settings.editorFontSize = this.settingsPreviewSnapshot.editorFontSize;
+    this.settings.previewFontSize = this.settingsPreviewSnapshot.previewFontSize;
+    this.settings.lineHeight = this.settingsPreviewSnapshot.lineHeight;
+    this.settings.contentWidth = this.settingsPreviewSnapshot.contentWidth;
+    this.settings.loadRemoteImages = this.settingsPreviewSnapshot.loadRemoteImages;
+    this.settingsPreviewSnapshot = null;
+
+    applyAppearanceSettings(this.settings);
+    this.topBar.setTheme(this.settings.theme);
+    this.preview.setLoadRemoteImages(this.settings.loadRemoteImages);
+
+    const active = this.getActiveTab();
+    if (active && this.viewMode !== "code") {
+      this.scheduleRender(active.content);
+    }
+  }
+
+  private applySettingsPatch(patch: SettingsPatch): void {
+    const prevThemeMode = document.documentElement.dataset.themeMode;
+    const prevLoadRemote = this.settings.loadRemoteImages;
+
+    this.settings.mathEngine = patch.mathEngine;
+    this.settings.builtinMathEngine = patch.builtinMathEngine;
+    if (patch.scope === "project" && this.project) {
+      this.settings.projectMathConfigs[this.project.rootPath] = {
+        macros: patch.macros,
+        preamble: patch.preamble,
+      };
+    } else {
+      this.settings.globalMacros = patch.macros;
+      this.settings.globalPreamble = patch.preamble;
+    }
+
+    this.settings.theme = patch.theme;
+    this.settings.fontFamily = patch.fontFamily;
+    this.settings.editorFontSize = patch.editorFontSize;
+    this.settings.previewFontSize = patch.previewFontSize;
+    this.settings.lineHeight = patch.lineHeight;
+    this.settings.contentWidth = patch.contentWidth;
+    this.settings.autosave = patch.autosave;
+    this.settings.loadRemoteImages = patch.loadRemoteImages;
+    if (Object.keys(patch.themeOverrides).length > 0) {
+      this.settings.themeOverrides[patch.resolvedThemeKey] = patch.themeOverrides;
+    } else {
+      delete this.settings.themeOverrides[patch.resolvedThemeKey];
+    }
+
+    applyAppearanceSettings(this.settings);
+    this.topBar.setTheme(this.settings.theme);
+    this.topBar.setAutosave(this.settings.autosave);
+    this.preview.setLoadRemoteImages(this.settings.loadRemoteImages);
+    this.refreshMathBadge();
+    this.settingsPreviewSnapshot = null;
+
+    if (patch.layoutPreset !== this.settings.layoutPreset) {
+      void this.applyLayoutPreset(patch.layoutPreset, false);
+    }
+
+    this.scheduleSettingsSave();
+    const active = this.getActiveTab();
+    const themeModeChanged = prevThemeMode !== document.documentElement.dataset.themeMode;
+    if (active && (themeModeChanged || prevLoadRemote !== patch.loadRemoteImages)) {
+      void this.renderNow(active.content);
+    }
+  }
+
+  private openTableDialog(): void {
+    this.tableDialog.open({
+      onInsert: (markdown) => this.editor.insertBlockAfterLine(markdown),
+    });
+  }
+
+  private editTableAtCursor(): void {
+    const lines = this.editor.getValue().split("\n");
+    const table = findTableAtLine(lines, this.editor.getCursorLine() - 1);
+    if (!table) {
+      this.openTableDialog();
+      return;
+    }
+    this.tableDialog.open({
+      model: table.model,
+      title: "Edit table",
+      submitLabel: "Update",
+      onInsert: (markdown) =>
+        this.editor.replaceLines(table.startLine + 1, table.endLine + 1, markdown),
+    });
+  }
+
+  private openLinkDialog(): void {
+    const projectFiles = this.project
+      ? this.project.files.map((file) => ({
+          path: file.path,
+          relativePath: file.relativePath,
+          name: file.name,
+        }))
+      : this.tabs
+          .filter((tab): tab is TabDocument & { path: string } => tab.path !== null)
+          .map((tab) => ({ path: tab.path, relativePath: tab.name, name: tab.name }));
+
+    this.linkDialog.open(
+      {
+        selectionText: this.editor.getSelectionText(),
+        currentDir: this.getActiveBaseDir(),
+        projectFiles,
+        headings: this.currentToc,
+      },
+      (markdown) => this.editor.insertInline(markdown),
+    );
+  }
+
+  private openImageDialog(): void {
+    this.imageDialog.open(
+      {
+        selectionText: this.editor.getSelectionText(),
+        projectRoot: this.project?.rootPath ?? null,
+        currentDir: this.getActiveBaseDir(),
+      },
+      (markdown) => this.editor.insertInline(markdown),
+    );
+  }
+
+  private openCodeDialog(): void {
+    const selection = this.editor.getSelectionText();
+    const hasSelection = selection.length > 0;
+    this.codeDialog.open({ selectionText: selection }, (result) => {
+      if (hasSelection) {
+        this.editor.insertInline(
+          result.markdown,
+          result.bodyOffset,
+          result.bodyOffset + result.bodyLength,
+        );
+      } else {
+        this.editor.insertBlockAfterLine(
+          result.markdown,
+          result.bodyOffset,
+          result.bodyOffset + result.bodyLength,
+        );
+      }
+    });
+  }
+
+  private openMathDialog(): void {
+    this.mathDialog.open(this.editor.getSelectionText(), (result) => {
+      if (result.display) {
+        this.editor.insertBlockAfterLine(result.markdown);
+      } else {
+        this.editor.insertInline(result.markdown);
+      }
+    });
+  }
+
+  private async copyImageIntoProject(absolutePath: string): Promise<string | null> {
+    if (!this.project) {
+      return null;
+    }
+    try {
+      const copied = await invoke<string>("copy_asset_to_project", {
+        sourcePath: absolutePath,
+        projectRoot: this.project.rootPath,
+      });
+      this.allowAssetDir(parentDirOf(copied));
+      const baseDir = this.getActiveBaseDir() ?? this.project.rootPath;
+      return relativePathFrom(baseDir, copied).replace(/\\/g, "/");
+    } catch (error) {
+      this.preview.showError(`Could not copy image into project: ${String(error)}`);
+      return null;
+    }
+  }
+
+  private allowAssetDir(dir: string | null): void {
+    if (!dir) {
+      return;
+    }
+    void invoke("allow_asset_directory", { path: dir }).catch(() => {
+      // Static asset scope already covers the common case; ignore runtime failures.
+    });
+  }
+
+  private async savePastedImage(file: File): Promise<string | null> {
+    const baseDir = this.getActiveBaseDir();
+    const root = this.project?.rootPath ?? baseDir;
+    if (!root) {
+      this.preview.showError("Save this document before pasting images.");
+      return null;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      const extension =
+        (file.name.split(".").pop() || file.type.split("/").pop() || "png")
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "") || "png";
+      const saved = await invoke<string>("save_pasted_image", {
+        rootPath: root,
+        bytes: Array.from(new Uint8Array(buffer)),
+        extension,
+      });
+      this.allowAssetDir(parentDirOf(saved));
+      return relativePathFrom(baseDir ?? root, saved).replace(/\\/g, "/");
+    } catch (error) {
+      this.preview.showError(`Could not save pasted image: ${String(error)}`);
+      return null;
+    }
   }
 
   private openExportModal(): void {
@@ -862,6 +1124,7 @@ class MarkdownLabApp {
 
     try {
       const file = await invoke<FileData>("read_markdown_file", { path });
+      this.allowAssetDir(parentDirOf(file.path));
       this.addOrFocusTab({
         path: file.path,
         name: file.name,
@@ -913,6 +1176,7 @@ class MarkdownLabApp {
     try {
       const scanned = await invoke<ProjectTree>("scan_project", { rootPath: folderPath });
       this.project = scanned;
+      this.allowAssetDir(scanned.rootPath);
 
       this.settings.recentProjects = [
         scanned.rootPath,
@@ -1086,6 +1350,7 @@ class MarkdownLabApp {
       tab.isDirty = false;
       tab.isSample = false;
       tab.externalChange = null;
+      this.allowAssetDir(parentDirOf(saved.path));
       this.refreshChrome();
       this.fileTree.setActiveFile(tab.path);
       void this.syncWatches();
@@ -1133,20 +1398,26 @@ class MarkdownLabApp {
   }
 
   private async renderNow(markdown: string, restoreScrollTop?: number): Promise<void> {
+    if (this.preview.isEditingTable()) {
+      this.pendingPreviewMarkdown = markdown;
+      return;
+    }
     const seq = ++this.renderSeq;
     try {
       const result = await invoke<RenderResult>("render_markdown", { markdown });
       if (seq !== this.renderSeq) {
         return;
       }
+      this.currentToc = result.toc;
       this.tocSidebar.setItems(result.toc);
       const mathCfg = this.getMathRenderConfig();
       const baseDir = this.getActiveBaseDir();
+      const projectRoot = this.project?.rootPath ?? null;
       if (restoreScrollTop !== undefined) {
-        await this.preview.updateHtml(result.html, mathCfg, baseDir, false);
+        await this.preview.updateHtml(result.html, mathCfg, baseDir, false, projectRoot);
         this.preview.setScrollTop(restoreScrollTop);
       } else {
-        await this.preview.updateHtml(result.html, mathCfg, baseDir, true);
+        await this.preview.updateHtml(result.html, mathCfg, baseDir, true, projectRoot);
       }
       this.statusStatsEl.textContent =
         `${result.lineCount} lines · ${result.wordCount} words · ${result.mathSegments.length} math · View: ${this.viewMode}`;
@@ -1396,7 +1667,7 @@ class MarkdownLabApp {
     const showEditor = mode === "code" || mode === "split";
     const showPreview = mode === "preview" || mode === "split";
 
-    this.editorToolbar.setVisible(showEditor);
+    this.editorToolbar.setVisible(true);
     this.editorPane.classList.toggle("hidden", !showEditor);
     this.previewPane.classList.toggle("hidden", !showPreview);
     this.splitDivider.classList.toggle("hidden", mode !== "split");
@@ -1528,9 +1799,18 @@ class MarkdownLabApp {
       if (!mod) {
         return;
       }
+      if (document.querySelector(".modal-backdrop:not(.hidden)")) {
+        return;
+      }
       const key = e.key.toLowerCase();
 
-      if (key === ",") {
+      if (key === "k" && !e.shiftKey) {
+        e.preventDefault();
+        this.openLinkDialog();
+      } else if (key === "t" && e.shiftKey) {
+        e.preventDefault();
+        this.openTableDialog();
+      } else if (key === ",") {
         e.preventDefault();
         this.openSettingsModal();
       } else if (key === "e") {

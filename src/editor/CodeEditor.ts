@@ -91,6 +91,8 @@ export interface CodeEditorOptions {
   parent: HTMLElement;
   initialContent: string;
   onChange: (value: string) => void;
+  /** Saves a pasted/dropped image and returns the Markdown path to insert. */
+  onPasteImage?: (file: File) => Promise<string | null>;
 }
 
 /**
@@ -100,10 +102,12 @@ export class CodeEditor {
   private readonly view: EditorView;
   private readonly wrapCompartment = new Compartment();
   private readonly onChange: (value: string) => void;
+  private readonly onPasteImage?: (file: File) => Promise<string | null>;
   private suppressChange = false;
 
   constructor(options: CodeEditorOptions) {
     this.onChange = options.onChange;
+    this.onPasteImage = options.onPasteImage;
     this.view = new EditorView({
       state: this.createState(options.initialContent),
       parent: options.parent,
@@ -130,6 +134,10 @@ export class CodeEditor {
           ...searchKeymap,
           indentWithTab,
         ]),
+        EditorView.domEventHandlers({
+          paste: (event) => this.handleImagePaste(event),
+          drop: (event, view) => this.handleImageDrop(event, view),
+        }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !this.suppressChange) {
             this.onChange(update.state.doc.toString());
@@ -229,18 +237,139 @@ export class CodeEditor {
   }
 
   insertBlock(snippet: string): void {
+    this.insertBlockAfterLine(snippet);
+  }
+
+  /** Inserts a block after the end of the current line (or selected lines) instead of splitting text at the caret. */
+  insertBlockAfterLine(
+    snippet: string,
+    selectFromOffset?: number,
+    selectToOffset?: number,
+  ): void {
     const { state } = this.view;
-    const pos = state.selection.main.head;
-    const line = state.doc.lineAt(pos);
-    const needsLeadingNewline = line.text.trim().length > 0;
-    const text = `${needsLeadingNewline ? "\n\n" : ""}${snippet}\n`;
+    const selection = state.selection.main;
+    const line = state.doc.lineAt(selection.to);
+    const prefix = line.text.trim().length === 0 ? "" : "\n\n";
+    const text = `${prefix}${snippet}\n`;
+    const insertAt = line.to;
+    const bodyStart = insertAt + prefix.length;
+
+    const nextSelection =
+      selectFromOffset !== undefined && selectToOffset !== undefined
+        ? EditorSelection.range(bodyStart + selectFromOffset, bodyStart + selectToOffset)
+        : EditorSelection.cursor(bodyStart + snippet.length);
 
     this.view.dispatch({
-      changes: { from: pos, to: pos, insert: text },
-      selection: EditorSelection.cursor(pos + text.length),
+      changes: { from: insertAt, to: insertAt, insert: text },
+      selection: nextSelection,
       scrollIntoView: true,
     });
     this.view.focus();
+  }
+
+  /** Replaces the current selection with inline text, optionally selecting a sub-range of the inserted text. */
+  insertInline(text: string, selectFromOffset?: number, selectToOffset?: number): void {
+    const range = this.view.state.selection.main;
+    const selection =
+      selectFromOffset !== undefined && selectToOffset !== undefined
+        ? EditorSelection.range(range.from + selectFromOffset, range.from + selectToOffset)
+        : EditorSelection.cursor(range.from + text.length);
+
+    this.view.dispatch({
+      changes: { from: range.from, to: range.to, insert: text },
+      selection,
+      scrollIntoView: true,
+    });
+    this.view.focus();
+  }
+
+  getSelectionText(): string {
+    const range = this.view.state.selection.main;
+    return this.view.state.doc.sliceString(range.from, range.to);
+  }
+
+  getSelectionRange(): { from: number; to: number } {
+    const range = this.view.state.selection.main;
+    return { from: range.from, to: range.to };
+  }
+
+  /** 1-based line number of the primary cursor. */
+  getCursorLine(): number {
+    const head = this.view.state.selection.main.head;
+    return this.view.state.doc.lineAt(head).number;
+  }
+
+  getLineRange(lineFrom: number, lineTo: number): { from: number; to: number } {
+    const doc = this.view.state.doc;
+    const start = Math.max(1, Math.min(doc.lines, Math.round(lineFrom)));
+    const end = Math.max(start, Math.min(doc.lines, Math.round(lineTo)));
+    return { from: doc.line(start).from, to: doc.line(end).to };
+  }
+
+  replaceRange(from: number, to: number, text: string): void {
+    this.view.dispatch({
+      changes: { from, to, insert: text },
+      selection: EditorSelection.cursor(from + text.length),
+      scrollIntoView: true,
+    });
+    this.view.focus();
+  }
+
+  /** Replaces a 1-based inclusive line range in a single undo step. */
+  replaceLines(startLine: number, endLine: number, text: string): void {
+    const range = this.getLineRange(startLine, endLine);
+    this.replaceRange(range.from, range.to, text);
+  }
+
+  selectRange(from: number, to: number): void {
+    this.view.dispatch({
+      selection: EditorSelection.range(from, to),
+      scrollIntoView: true,
+    });
+    this.view.focus();
+  }
+
+  private handleImagePaste(event: ClipboardEvent): boolean {
+    if (!this.onPasteImage) {
+      return false;
+    }
+    const files = Array.from(event.clipboardData?.files ?? []).filter((file) =>
+      file.type.startsWith("image/"),
+    );
+    if (files.length === 0) {
+      return false;
+    }
+    event.preventDefault();
+    void this.insertImageFiles(files);
+    return true;
+  }
+
+  private handleImageDrop(event: DragEvent, view: EditorView): boolean {
+    if (!this.onPasteImage) {
+      return false;
+    }
+    const files = Array.from(event.dataTransfer?.files ?? []).filter((file) =>
+      file.type.startsWith("image/"),
+    );
+    if (files.length === 0) {
+      return false;
+    }
+    event.preventDefault();
+    const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+    if (position !== null) {
+      view.dispatch({ selection: EditorSelection.cursor(position) });
+    }
+    void this.insertImageFiles(files);
+    return true;
+  }
+
+  private async insertImageFiles(files: File[]): Promise<void> {
+    for (const file of files) {
+      const path = await this.onPasteImage?.(file);
+      if (path) {
+        this.insertInline(`![](${path})`);
+      }
+    }
   }
 
   focus(): void {

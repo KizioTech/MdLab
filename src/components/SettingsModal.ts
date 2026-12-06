@@ -1,6 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
 import type {
-  AppInfo,
   AppSettings,
   BuiltinMathEngine,
   FontFamilyChoice,
@@ -11,50 +9,146 @@ import type {
   ThemeId,
 } from "../types";
 import { THEME_OPTIONS, resolveThemeId } from "../themes/themeManager";
+import { ModalShell, dialogButton } from "./ModalShell";
 
-export interface SettingsModalCallbacks {
-  onApplySettings: (patch: {
-    mathEngine: MathEngineMode;
-    builtinMathEngine: BuiltinMathEngine;
-    macros: string;
-    preamble: string;
-    scope: "project" | "global";
-    theme: ThemeId;
-    layoutPreset: LayoutPreset;
-    fontFamily: FontFamilyChoice;
-    editorFontSize: number;
-    previewFontSize: number;
-    lineHeight: number;
-    contentWidth: number;
-    resolvedThemeKey: string;
-    themeOverrides: ThemeColorOverrides;
-  }) => void;
-  onRescanTex: () => Promise<TexDetectionResult>;
-  onClearTexCache: () => Promise<number>;
+export type SettingsSection =
+  | "appearance"
+  | "editor"
+  | "preview"
+  | "math"
+  | "files"
+  | "export"
+  | "shortcuts";
+
+export interface SettingsPatch {
+  mathEngine: MathEngineMode;
+  builtinMathEngine: BuiltinMathEngine;
+  macros: string;
+  preamble: string;
+  scope: "project" | "global";
+  theme: ThemeId;
+  layoutPreset: LayoutPreset;
+  fontFamily: FontFamilyChoice;
+  editorFontSize: number;
+  previewFontSize: number;
+  lineHeight: number;
+  contentWidth: number;
+  autosave: boolean;
+  loadRemoteImages: boolean;
+  resolvedThemeKey: string;
+  themeOverrides: ThemeColorOverrides;
 }
 
+export interface SettingsPreviewPatch {
+  theme: ThemeId;
+  fontFamily: FontFamilyChoice;
+  editorFontSize: number;
+  previewFontSize: number;
+  lineHeight: number;
+  contentWidth: number;
+  loadRemoteImages: boolean;
+}
+
+export interface SettingsModalCallbacks {
+  onApplySettings: (patch: SettingsPatch) => void;
+  onPreviewSettings: (patch: SettingsPreviewPatch) => void;
+  onCancelPreview: () => void;
+  onRescanTex: () => Promise<TexDetectionResult>;
+  onClearTexCache: () => Promise<number>;
+  onOpenSettingsFolder: () => void;
+  onOpenExport: () => void;
+}
+
+interface SectionDef {
+  id: SettingsSection;
+  label: string;
+  icon: string;
+}
+
+const SECTIONS: SectionDef[] = [
+  {
+    id: "appearance",
+    label: "Appearance",
+    icon: '<circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 0 0 13V3.5z" fill="currentColor" stroke="none"/>',
+  },
+  {
+    id: "editor",
+    label: "Editor",
+    icon: '<rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6 7.5h5M6 10.5h8M6 13.5h6"/>',
+  },
+  {
+    id: "preview",
+    label: "Preview",
+    icon: '<path d="M2.5 10s2.6-4 7.5-4 7.5 4 7.5 4-2.6 4-7.5 4-7.5-4-7.5-4z"/><circle cx="10" cy="10" r="2"/>',
+  },
+  {
+    id: "math",
+    label: "Math & LaTeX",
+    icon: '<path d="M13 4H6l3.4 6L6 16h7"/><path d="M14.5 4.5h2M14.5 15.5h2"/>',
+  },
+  {
+    id: "files",
+    label: "Files",
+    icon: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H9l1.6 1.8h4A1.5 1.5 0 0 1 16 7.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 14.5v-9z"/>',
+  },
+  {
+    id: "export",
+    label: "Export",
+    icon: '<path d="M10 13V4M6.5 7.5 10 4l3.5 3.5"/><path d="M4 13v2.5A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5V13"/>',
+  },
+  {
+    id: "shortcuts",
+    label: "Shortcuts",
+    icon: '<rect x="2.5" y="5" width="15" height="10" rx="2"/><path d="M5 8h1M8 8h1M11 8h1M14 8h1M6 11h1M9 11h1M12 11h1M8 13.5h4"/>',
+  },
+];
+
+const SHORTCUTS: Array<{ keys: string; action: string }> = [
+  { keys: "Ctrl+,", action: "Open Settings" },
+  { keys: "Ctrl+N", action: "New file" },
+  { keys: "Ctrl+O", action: "Open file" },
+  { keys: "Ctrl+Shift+O", action: "Open folder" },
+  { keys: "Ctrl+S", action: "Save file (Shift for Save As)" },
+  { keys: "Ctrl+P", action: "Quick Switcher" },
+  { keys: "Ctrl+E", action: "Export Studio" },
+  { keys: "Ctrl+F / Ctrl+H", action: "Find / Find & Replace" },
+  { keys: "Ctrl+K", action: "Insert link" },
+  { keys: "Ctrl+Shift+T", action: "Insert table" },
+  { keys: "Ctrl+1 / 2 / 3", action: "Code / Split / Preview mode" },
+  { keys: "Ctrl+B", action: "Toggle project sidebar" },
+  { keys: "Ctrl+Shift+L", action: "Toggle outline" },
+  { keys: "Ctrl+W", action: "Close tab" },
+];
+
 /**
- * Tabbed Settings modal for Appearance (themes, typography, per-theme H1-H6/callout/code colors)
- * and Math/LaTeX engine configuration.
+ * Two-pane preferences window: category navigation, searchable rows, live
+ * theme/typography preview, and per-section reset. App Info lives in its own
+ * modal (see AppInfoModal).
  */
 export class SettingsModal {
-  private readonly backdrop: HTMLElement;
-  private readonly appearanceTabBtn: HTMLButtonElement;
-  private readonly mathTabBtn: HTMLButtonElement;
-  private readonly aboutTabBtn: HTMLButtonElement;
-  private readonly appearancePanel: HTMLElement;
-  private readonly mathPanel: HTMLElement;
-  private readonly aboutPanel: HTMLElement;
+  private readonly shell: ModalShell;
+  private readonly nav = new Map<SettingsSection, HTMLButtonElement>();
+  private readonly panels = new Map<SettingsSection, HTMLElement>();
+  private readonly searchInput: HTMLInputElement;
+  private readonly content: HTMLElement;
+  private readonly resetButton: HTMLButtonElement;
+  private readonly callbacks: SettingsModalCallbacks;
 
   // Appearance inputs
   private readonly themeSelect: HTMLSelectElement;
   private readonly presetSelect: HTMLSelectElement;
-  private readonly fontSelect: HTMLSelectElement;
+  private readonly colorInputs: Record<keyof ThemeColorOverrides, HTMLInputElement>;
+
+  // Editor inputs
+  private readonly autosaveInput: HTMLInputElement;
   private readonly editorSizeInput: HTMLInputElement;
+
+  // Preview inputs
+  private readonly fontSelect: HTMLSelectElement;
   private readonly previewSizeInput: HTMLInputElement;
   private readonly lineHeightInput: HTMLInputElement;
   private readonly contentWidthInput: HTMLInputElement;
-  private readonly colorInputs: Record<keyof ThemeColorOverrides, HTMLInputElement>;
+  private readonly loadRemoteInput: HTMLInputElement;
 
   // Math inputs
   private readonly engineSelect: HTMLSelectElement;
@@ -63,191 +157,131 @@ export class SettingsModal {
   private readonly macrosArea: HTMLTextAreaElement;
   private readonly preambleArea: HTMLTextAreaElement;
   private readonly detectionList: HTMLElement;
-  private readonly settingsPathEl: HTMLElement;
   private readonly cacheStatusEl: HTMLElement;
-  private readonly callbacks: SettingsModalCallbacks;
 
+  // Files / export
+  private readonly settingsPathEl: HTMLElement;
+  private readonly openFolderButton: HTMLButtonElement;
+  private readonly openExportButton: HTMLButtonElement;
+
+  private activeSection: SettingsSection = "appearance";
   private activeScope: "project" | "global" = "global";
   private currentOverridesMap: Record<string, ThemeColorOverrides> = {};
+  private suppressPreview = false;
+  private applied = false;
 
   constructor(callbacks: SettingsModalCallbacks) {
     this.callbacks = callbacks;
 
-    this.backdrop = document.createElement("div");
-    this.backdrop.className = "modal-backdrop hidden";
-    this.backdrop.setAttribute("role", "dialog");
-    this.backdrop.setAttribute("aria-modal", "true");
-    this.backdrop.setAttribute("aria-label", "MarkdownLab Settings");
+    this.shell = new ModalShell({
+      ariaLabel: "Settings",
+      className: "settings-modal",
+      onClose: () => {
+        if (!this.applied) {
+          this.callbacks.onCancelPreview();
+        }
+      },
+    });
 
-    const dialog = document.createElement("div");
-    dialog.className = "settings-modal";
+    const searchWrap = document.createElement("div");
+    searchWrap.className = "settings-search-wrap";
+    const searchIcon = document.createElement("span");
+    searchIcon.className = "settings-search-icon";
+    searchIcon.textContent = "⌕";
+    this.searchInput = document.createElement("input");
+    this.searchInput.type = "search";
+    this.searchInput.className = "settings-search";
+    this.searchInput.placeholder = "Search settings…";
+    this.searchInput.setAttribute("aria-label", "Search settings");
+    this.searchInput.addEventListener("input", () => this.applyFilter(this.searchInput.value));
+    searchWrap.append(searchIcon, this.searchInput);
 
-    const header = document.createElement("div");
-    header.className = "settings-header";
-    const h2 = document.createElement("h2");
-    h2.textContent = "MarkdownLab Settings";
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "icon-btn";
-    closeBtn.textContent = "×";
-    closeBtn.title = "Close Settings (Esc)";
-    closeBtn.addEventListener("click", () => this.close());
-    header.appendChild(h2);
-    header.appendChild(closeBtn);
+    const layout = document.createElement("div");
+    layout.className = "settings-layout";
 
-    const tabsRow = document.createElement("div");
-    tabsRow.className = "settings-tabs";
-    this.appearanceTabBtn = document.createElement("button");
-    this.appearanceTabBtn.type = "button";
-    this.appearanceTabBtn.className = "settings-tab active";
-    this.appearanceTabBtn.textContent = "Themes & Layout";
-    this.mathTabBtn = document.createElement("button");
-    this.mathTabBtn.type = "button";
-    this.mathTabBtn.className = "settings-tab";
-    this.mathTabBtn.textContent = "Math & LaTeX";
-    this.aboutTabBtn = document.createElement("button");
-    this.aboutTabBtn.type = "button";
-    this.aboutTabBtn.className = "settings-tab";
-    this.aboutTabBtn.textContent = "About & Credits";
-    this.appearanceTabBtn.addEventListener("click", () => this.switchTab("appearance"));
-    this.mathTabBtn.addEventListener("click", () => this.switchTab("math"));
-    this.aboutTabBtn.addEventListener("click", () => this.switchTab("about"));
-    tabsRow.appendChild(this.appearanceTabBtn);
-    tabsRow.appendChild(this.mathTabBtn);
-    tabsRow.appendChild(this.aboutTabBtn);
+    const nav = document.createElement("nav");
+    nav.className = "settings-nav";
+    nav.setAttribute("aria-label", "Settings categories");
+    for (const section of SECTIONS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "settings-nav-item";
+      button.dataset.section = section.id;
 
-    const body = document.createElement("div");
-    body.className = "settings-body";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 20 20");
+      svg.setAttribute("width", "15");
+      svg.setAttribute("height", "15");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "1.5");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      svg.innerHTML = section.icon;
 
-    // --- APPEARANCE PANEL ---
-    this.appearancePanel = document.createElement("div");
-    this.appearancePanel.className = "settings-panel";
-
-    const themeSec = document.createElement("section");
-    themeSec.className = "settings-section";
-    themeSec.innerHTML = "<h3>Theme & Layout Preset</h3>";
-
-    const themeRow = document.createElement("div");
-    themeRow.className = "settings-grid-2";
-
-    const themeField = document.createElement("label");
-    themeField.className = "settings-field";
-    themeField.innerHTML = "<span>Color theme</span>";
-    this.themeSelect = document.createElement("select");
-    this.themeSelect.className = "settings-input";
-    for (const opt of THEME_OPTIONS) {
-      const el = document.createElement("option");
-      el.value = opt.id;
-      el.textContent = opt.label;
-      this.themeSelect.appendChild(el);
+      const label = document.createElement("span");
+      label.textContent = section.label;
+      button.append(svg, label);
+      button.addEventListener("click", () => this.showSection(section.id));
+      nav.appendChild(button);
+      this.nav.set(section.id, button);
     }
-    this.themeSelect.addEventListener("change", () => this.populateThemeColorPickers());
-    themeField.appendChild(this.themeSelect);
 
-    const presetField = document.createElement("label");
-    presetField.className = "settings-field";
-    presetField.innerHTML = "<span>Layout preset</span>";
-    this.presetSelect = document.createElement("select");
-    this.presetSelect.className = "settings-input";
-    this.presetSelect.innerHTML = `
-      <option value="developer">Developer (Split + Tree + Outline)</option>
-      <option value="writer">Writer (Centred, distraction-free)</option>
-      <option value="reader">Reader (Preview, wide margins, large type)</option>
-      <option value="dashboard">Dashboard (Project cards grid)</option>
-    `;
-    presetField.appendChild(this.presetSelect);
+    this.content = document.createElement("div");
+    this.content.className = "settings-content";
 
-    themeRow.appendChild(themeField);
-    themeRow.appendChild(presetField);
-    themeSec.appendChild(themeRow);
+    // --- APPEARANCE ---
+    const appearance = this.makePanel("appearance", "Appearance");
+    const themeRow = document.createElement("div");
+    themeRow.className = "settings-group";
+    this.themeSelect = this.select(
+      THEME_OPTIONS.map((option) => ({ value: option.id, label: option.label })),
+    );
+    this.themeSelect.addEventListener("change", () => {
+      this.populateThemeColorPickers();
+      this.queuePreview();
+    });
+    this.presetSelect = this.select([
+      { value: "developer", label: "Developer (split + tree + outline)" },
+      { value: "writer", label: "Writer (centred preview)" },
+      { value: "reader", label: "Reader (preview + outline)" },
+      { value: "dashboard", label: "Dashboard (project cards)" },
+    ]);
+    this.presetSelect.addEventListener("change", () => this.queuePreview());
+    this.addRow(
+      themeRow,
+      "Color theme",
+      "System follows the OS light/dark preference.",
+      this.themeSelect,
+    );
+    this.addRow(
+      themeRow,
+      "Layout preset",
+      "Presets rearrange panes and typography for the task at hand.",
+      this.presetSelect,
+    );
+    appearance.appendChild(themeRow);
 
-    // Typography Section
-    const typoSec = document.createElement("section");
-    typoSec.className = "settings-section";
-    typoSec.innerHTML = "<h3>Typography & Content Width</h3>";
-
-    const typoGrid = document.createElement("div");
-    typoGrid.className = "settings-grid-2";
-
-    const fontField = document.createElement("label");
-    fontField.className = "settings-field";
-    fontField.innerHTML = "<span>Preview font family</span>";
-    this.fontSelect = document.createElement("select");
-    this.fontSelect.className = "settings-input";
-    this.fontSelect.innerHTML = `
-      <option value="sans">System Sans (UI / Clean)</option>
-      <option value="serif">Book Serif (Georgia)</option>
-      <option value="mono">Monospace (Code)</option>
-    `;
-    fontField.appendChild(this.fontSelect);
-
-    const widthField = document.createElement("label");
-    widthField.className = "settings-field";
-    widthField.innerHTML = "<span>Preview width (px, 1400 = Full)</span>";
-    this.contentWidthInput = document.createElement("input");
-    this.contentWidthInput.type = "number";
-    this.contentWidthInput.min = "520";
-    this.contentWidthInput.max = "1400";
-    this.contentWidthInput.step = "20";
-    this.contentWidthInput.className = "settings-input";
-    widthField.appendChild(this.contentWidthInput);
-
-    const edSizeField = document.createElement("label");
-    edSizeField.className = "settings-field";
-    edSizeField.innerHTML = "<span>Editor font size (px)</span>";
-    this.editorSizeInput = document.createElement("input");
-    this.editorSizeInput.type = "number";
-    this.editorSizeInput.min = "11";
-    this.editorSizeInput.max = "24";
-    this.editorSizeInput.className = "settings-input";
-    edSizeField.appendChild(this.editorSizeInput);
-
-    const pvSizeField = document.createElement("label");
-    pvSizeField.className = "settings-field";
-    pvSizeField.innerHTML = "<span>Preview font size (px)</span>";
-    this.previewSizeInput = document.createElement("input");
-    this.previewSizeInput.type = "number";
-    this.previewSizeInput.min = "12";
-    this.previewSizeInput.max = "28";
-    this.previewSizeInput.className = "settings-input";
-    pvSizeField.appendChild(this.previewSizeInput);
-
-    const lhField = document.createElement("label");
-    lhField.className = "settings-field";
-    lhField.innerHTML = "<span>Preview line height</span>";
-    this.lineHeightInput = document.createElement("input");
-    this.lineHeightInput.type = "number";
-    this.lineHeightInput.min = "1.2";
-    this.lineHeightInput.max = "2.3";
-    this.lineHeightInput.step = "0.05";
-    this.lineHeightInput.className = "settings-input";
-    lhField.appendChild(this.lineHeightInput);
-
-    typoGrid.appendChild(fontField);
-    typoGrid.appendChild(widthField);
-    typoGrid.appendChild(edSizeField);
-    typoGrid.appendChild(pvSizeField);
-    typoGrid.appendChild(lhField);
-    typoSec.appendChild(typoGrid);
-
-    // Per-theme heading/callout/code overrides
-    const colorSec = document.createElement("section");
-    colorSec.className = "settings-section";
+    const colorBlock = document.createElement("section");
+    colorBlock.className = "settings-row settings-row-block";
     const colorHead = document.createElement("div");
-    colorHead.className = "settings-section-head";
-    const colorTitle = document.createElement("h3");
-    colorTitle.textContent = "Per-Theme Headings, Callouts & Code Tint";
-    const resetColorsBtn = document.createElement("button");
-    resetColorsBtn.type = "button";
-    resetColorsBtn.className = "tb-btn";
-    resetColorsBtn.textContent = "Reset Theme Colors";
-    resetColorsBtn.addEventListener("click", () => this.resetCurrentThemeColors());
-    colorHead.appendChild(colorTitle);
-    colorHead.appendChild(resetColorsBtn);
+    colorHead.className = "settings-row-head";
+    const colorLabel = document.createElement("div");
+    colorLabel.className = "settings-row-text";
+    const colorTitle = document.createElement("span");
+    colorTitle.className = "settings-row-label";
+    colorTitle.textContent = "Per-theme colors";
+    const colorDesc = document.createElement("span");
+    colorDesc.className = "settings-row-desc";
+    colorDesc.textContent = "Override heading, callout, and code block colors for the selected theme.";
+    colorLabel.append(colorTitle, colorDesc);
+    const resetColors = dialogButton("Reset theme colors");
+    resetColors.addEventListener("click", () => this.resetCurrentThemeColors());
+    colorHead.append(colorLabel, resetColors);
+    colorBlock.appendChild(colorHead);
 
     const colorGrid = document.createElement("div");
     colorGrid.className = "color-override-grid";
-
     const makeColorField = (key: keyof ThemeColorOverrides, label: string): HTMLInputElement => {
       const wrap = document.createElement("label");
       wrap.className = "color-chip-field";
@@ -256,12 +290,13 @@ export class SettingsModal {
       input.dataset.overrideKey = key;
       const span = document.createElement("span");
       span.textContent = label;
-      wrap.appendChild(input);
-      wrap.appendChild(span);
+      wrap.append(input, span);
       colorGrid.appendChild(wrap);
+      input.addEventListener("input", () => {
+        input.dataset.dirty = "true";
+      });
       return input;
     };
-
     this.colorInputs = {
       heading1: makeColorField("heading1", "H1"),
       heading2: makeColorField("heading2", "H2"),
@@ -269,247 +304,262 @@ export class SettingsModal {
       heading4: makeColorField("heading4", "H4"),
       heading5: makeColorField("heading5", "H5"),
       heading6: makeColorField("heading6", "H6"),
-      codeBlockBg: makeColorField("codeBlockBg", "Code Block"),
-      calloutNote: makeColorField("calloutNote", "Note Callout"),
-      calloutWarning: makeColorField("calloutWarning", "Warn Callout"),
+      codeBlockBg: makeColorField("codeBlockBg", "Code block"),
+      calloutNote: makeColorField("calloutNote", "Note callout"),
+      calloutWarning: makeColorField("calloutWarning", "Warning callout"),
     };
+    colorBlock.appendChild(colorGrid);
+    appearance.appendChild(colorBlock);
 
-    colorSec.appendChild(colorHead);
-    colorSec.appendChild(colorGrid);
+    // --- EDITOR ---
+    const editor = this.makePanel("editor", "Editor");
+    const editorRow = document.createElement("div");
+    editorRow.className = "settings-group";
+    this.autosaveInput = document.createElement("input");
+    this.autosaveInput.type = "checkbox";
+    this.autosaveInput.addEventListener("change", () => this.queuePreview());
+    this.addRow(
+      editorRow,
+      "AutoSave",
+      "Write changes to disk about a second after typing stops.",
+      this.autosaveInput,
+    );
+    this.editorSizeInput = this.numberInput(11, 24, 1);
+    this.editorSizeInput.addEventListener("input", () => this.queuePreview());
+    this.addRow(
+      editorRow,
+      "Editor font size",
+      "Measured in pixels. CodeMirror inherits this size.",
+      this.sizeControl(this.editorSizeInput, "px"),
+    );
+    editor.appendChild(editorRow);
 
-    this.appearancePanel.appendChild(themeSec);
-    this.appearancePanel.appendChild(typoSec);
-    this.appearancePanel.appendChild(colorSec);
+    // --- PREVIEW ---
+    const preview = this.makePanel("preview", "Preview");
+    const previewRow = document.createElement("div");
+    previewRow.className = "settings-group";
+    this.fontSelect = this.select([
+      { value: "sans", label: "System sans (clean UI)" },
+      { value: "serif", label: "Book serif (Georgia)" },
+      { value: "mono", label: "Monospace (code)" },
+    ]);
+    this.fontSelect.addEventListener("change", () => this.queuePreview());
+    this.addRow(previewRow, "Preview font", "Typeface used for rendered Markdown.", this.fontSelect);
 
-    // --- MATH PANEL ---
-    this.mathPanel = document.createElement("div");
-    this.mathPanel.className = "settings-panel hidden";
+    this.previewSizeInput = this.numberInput(12, 28, 1);
+    this.previewSizeInput.addEventListener("input", () => this.queuePreview());
+    this.addRow(
+      previewRow,
+      "Preview font size",
+      "Base size for body text; headings scale from here.",
+      this.sizeControl(this.previewSizeInput, "px"),
+    );
 
-    const engineSec = document.createElement("section");
-    engineSec.className = "settings-section";
-    engineSec.innerHTML = "<h3>Math Render Engine</h3>";
+    this.lineHeightInput = this.numberInput(1.2, 2.3, 0.05);
+    this.lineHeightInput.addEventListener("input", () => this.queuePreview());
+    this.addRow(
+      previewRow,
+      "Line height",
+      "Vertical rhythm for paragraphs and lists.",
+      this.sizeControl(this.lineHeightInput, "×"),
+    );
 
-    const row1 = document.createElement("label");
-    row1.className = "settings-field";
-    row1.innerHTML = "<span>Render mode</span>";
-    this.engineSelect = document.createElement("select");
-    this.engineSelect.className = "settings-input";
-    this.engineSelect.innerHTML = `
-      <option value="builtin">Built-in (KaTeX / MathJax — works everywhere offline)</option>
-      <option value="native">Native TeX (Auto-detected TeX Live / MiKTeX SVG)</option>
-      <option value="auto">Auto (Native TeX with Built-in fallback per expression)</option>
-    `;
-    row1.appendChild(this.engineSelect);
+    this.contentWidthInput = this.numberInput(520, 1400, 20);
+    this.contentWidthInput.addEventListener("input", () => this.queuePreview());
+    this.addRow(
+      previewRow,
+      "Content width",
+      "Maximum reading width in pixels. 1400 fills the pane.",
+      this.sizeControl(this.contentWidthInput, "px"),
+    );
 
-    const row2 = document.createElement("label");
-    row2.className = "settings-field";
-    row2.innerHTML = "<span>Built-in engine</span>";
-    this.builtinSelect = document.createElement("select");
-    this.builtinSelect.className = "settings-input";
-    this.builtinSelect.innerHTML = `
-      <option value="katex">KaTeX (fast default)</option>
-      <option value="mathjax">MathJax 3 (extended LaTeX support)</option>
-    `;
-    row2.appendChild(this.builtinSelect);
+    this.loadRemoteInput = document.createElement("input");
+    this.loadRemoteInput.type = "checkbox";
+    this.loadRemoteInput.addEventListener("change", () => this.queuePreview());
+    this.addRow(
+      previewRow,
+      "Load remote images",
+      "When off, remote images show their alt text with a Load button.",
+      this.loadRemoteInput,
+    );
+    preview.appendChild(previewRow);
 
-    engineSec.appendChild(row1);
-    engineSec.appendChild(row2);
+    // --- MATH ---
+    const math = this.makePanel("math", "Math & LaTeX");
+    const mathRow = document.createElement("div");
+    mathRow.className = "settings-group";
+    this.engineSelect = this.select([
+      { value: "builtin", label: "Built-in (KaTeX / MathJax, offline)" },
+      { value: "native", label: "Native TeX (TeX Live / MiKTeX + dvisvgm)" },
+      { value: "auto", label: "Auto (native with built-in fallback)" },
+    ]);
+    this.engineSelect.addEventListener("change", () => this.queuePreview());
+    this.addRow(mathRow, "Render mode", "Native TeX produces SVG; built-in works everywhere.", this.engineSelect);
+    this.builtinSelect = this.select([
+      { value: "katex", label: "KaTeX (fast default)" },
+      { value: "mathjax", label: "MathJax 3 (extended LaTeX)" },
+    ]);
+    this.builtinSelect.addEventListener("change", () => this.queuePreview());
+    this.addRow(mathRow, "Built-in engine", "Used when native TeX is unavailable.", this.builtinSelect);
+    math.appendChild(mathRow);
 
-    const detectSec = document.createElement("section");
-    detectSec.className = "settings-section";
-
+    const detectBlock = document.createElement("section");
+    detectBlock.className = "settings-row settings-row-block";
     const detectHead = document.createElement("div");
-    detectHead.className = "settings-section-head";
-    const detectTitle = document.createElement("h3");
-    detectTitle.textContent = "Detected Local TeX Installation";
-
+    detectHead.className = "settings-row-head";
+    const detectText = document.createElement("div");
+    detectText.className = "settings-row-text";
+    const detectTitle = document.createElement("span");
+    detectTitle.className = "settings-row-label";
+    detectTitle.textContent = "Detected TeX installation";
+    const detectDesc = document.createElement("span");
+    detectDesc.className = "settings-row-desc";
+    detectDesc.textContent = "Scan for xelatex, pdflatex, latex, and dvisvgm.";
+    detectText.append(detectTitle, detectDesc);
     const detectActions = document.createElement("div");
     detectActions.className = "settings-inline-actions";
-
-    const rescanBtn = document.createElement("button");
-    rescanBtn.type = "button";
-    rescanBtn.className = "tb-btn";
-    rescanBtn.textContent = "Re-scan TeX";
+    const rescanBtn = dialogButton("Re-scan");
     rescanBtn.addEventListener("click", async () => {
       rescanBtn.disabled = true;
       rescanBtn.textContent = "Scanning…";
       try {
-        const res = await this.callbacks.onRescanTex();
-        this.renderDetection(res);
+        this.renderDetection(await this.callbacks.onRescanTex());
       } finally {
         rescanBtn.disabled = false;
-        rescanBtn.textContent = "Re-scan TeX";
+        rescanBtn.textContent = "Re-scan";
       }
     });
-
-    const clearCacheBtn = document.createElement("button");
-    clearCacheBtn.type = "button";
-    clearCacheBtn.className = "tb-btn";
-    clearCacheBtn.textContent = "Clear SVG Cache";
+    const clearCacheBtn = dialogButton("Clear SVG cache");
     clearCacheBtn.addEventListener("click", async () => {
       const removed = await this.callbacks.onClearTexCache();
-      this.cacheStatusEl.textContent = `Cleared TeX SVG cache (${removed} in-memory entries).`;
+      this.cacheStatusEl.textContent = `Cleared ${removed} cached TeX SVG entries.`;
     });
-
-    detectActions.appendChild(rescanBtn);
-    detectActions.appendChild(clearCacheBtn);
-    detectHead.appendChild(detectTitle);
-    detectHead.appendChild(detectActions);
-
+    detectActions.append(rescanBtn, clearCacheBtn);
+    detectHead.append(detectText, detectActions);
     this.detectionList = document.createElement("div");
     this.detectionList.className = "tex-detect-box";
     this.cacheStatusEl = document.createElement("div");
     this.cacheStatusEl.className = "settings-hint";
+    detectBlock.append(detectHead, this.detectionList, this.cacheStatusEl);
+    math.appendChild(detectBlock);
 
-    detectSec.appendChild(detectHead);
-    detectSec.appendChild(this.detectionList);
-    detectSec.appendChild(this.cacheStatusEl);
-
-    const macroSec = document.createElement("section");
-    macroSec.className = "settings-section";
+    const macroBlock = document.createElement("section");
+    macroBlock.className = "settings-row settings-row-block";
     const macroHead = document.createElement("div");
-    macroHead.className = "settings-section-head";
-    const macroTitle = document.createElement("h3");
-    macroTitle.textContent = "LaTeX Macros & Preamble Snippets";
+    macroHead.className = "settings-row-text";
+    const macroTitle = document.createElement("span");
+    macroTitle.className = "settings-row-label";
+    macroTitle.textContent = "Macros & preamble";
     this.scopeBadge = document.createElement("span");
     this.scopeBadge.className = "scope-badge";
-    macroHead.appendChild(macroTitle);
-    macroHead.appendChild(this.scopeBadge);
+    macroTitle.appendChild(this.scopeBadge);
+    const macroDesc = document.createElement("span");
+    macroDesc.className = "settings-row-desc";
+    macroDesc.textContent =
+      "Macros apply to built-in and native engines. Preamble packages are used by native TeX only.";
+    macroHead.append(macroTitle, macroDesc);
 
-    const macroLabel = document.createElement("label");
-    macroLabel.className = "settings-field";
-    macroLabel.innerHTML = "<span>Custom macros (e.g. <code>\\newcommand{\\R}{\\mathbb{R}}</code>)</span>";
     this.macrosArea = document.createElement("textarea");
     this.macrosArea.className = "settings-textarea";
-    this.macrosArea.rows = 3;
-    this.macrosArea.placeholder = "\\newcommand{\\R}{\\mathbb{R}}\n\\newcommand{\\norm}[1]{\\left\\|#1\\right\\|}";
-    macroLabel.appendChild(this.macrosArea);
+    this.macrosArea.rows = 4;
+    this.macrosArea.spellcheck = false;
+    this.macrosArea.placeholder =
+      "\\newcommand{\\R}{\\mathbb{R}}\n\\newcommand{\\norm}[1]{\\left\\|#1\\right\\|}";
+    this.macrosArea.addEventListener("input", () => this.queuePreview());
 
-    const preambleLabel = document.createElement("label");
-    preambleLabel.className = "settings-field";
-    preambleLabel.innerHTML = "<span>Native TeX preamble packages (e.g. <code>\\usepackage{tikz}</code>)</span>";
     this.preambleArea = document.createElement("textarea");
     this.preambleArea.className = "settings-textarea";
     this.preambleArea.rows = 3;
+    this.preambleArea.spellcheck = false;
     this.preambleArea.placeholder = "\\usepackage{tikz}\n\\usepackage{mathtools}";
-    preambleLabel.appendChild(this.preambleArea);
+    this.preambleArea.addEventListener("input", () => this.queuePreview());
 
-    macroSec.appendChild(macroHead);
-    macroSec.appendChild(macroLabel);
-    macroSec.appendChild(preambleLabel);
+    macroBlock.append(macroHead, this.macrosArea, this.preambleArea);
+    math.appendChild(macroBlock);
 
-    this.mathPanel.appendChild(engineSec);
-    this.mathPanel.appendChild(detectSec);
-    this.mathPanel.appendChild(macroSec);
-
+    // --- FILES ---
+    const files = this.makePanel("files", "Files & storage");
+    const filesRow = document.createElement("div");
+    filesRow.className = "settings-group";
     this.settingsPathEl = document.createElement("div");
     this.settingsPathEl.className = "settings-path";
+    this.addRow(
+      filesRow,
+      "Settings file",
+      "Sessions, recent projects, macros, and appearance are stored here as JSON.",
+      this.settingsPathEl,
+    );
+    this.openFolderButton = dialogButton("Open settings folder");
+    this.openFolderButton.addEventListener("click", () => this.callbacks.onOpenSettingsFolder());
+    this.addRow(
+      filesRow,
+      "Storage location",
+      "Open the folder that contains settings.json.",
+      this.openFolderButton,
+    );
+    files.appendChild(filesRow);
 
-    this.aboutPanel = document.createElement("div");
-    this.aboutPanel.className = "settings-panel hidden";
-    this.aboutPanel.innerHTML = '<div class="tex-detect-box">Loading app info…</div>';
-
-    body.appendChild(this.appearancePanel);
-    body.appendChild(this.mathPanel);
-    body.appendChild(this.aboutPanel);
-    body.appendChild(this.settingsPathEl);
-
-    const footer = document.createElement("div");
-    footer.className = "settings-footer";
-
-    const cancelBtn = document.createElement("button");
-    cancelBtn.type = "button";
-    cancelBtn.className = "tb-btn";
-    cancelBtn.textContent = "Cancel";
-    cancelBtn.addEventListener("click", () => this.close());
-
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
-    saveBtn.className = "tb-btn primary-btn";
-    saveBtn.textContent = "Save & Apply";
-    saveBtn.addEventListener("click", () => this.handleSave());
-
-    footer.appendChild(cancelBtn);
-    footer.appendChild(saveBtn);
-
-    dialog.appendChild(header);
-    dialog.appendChild(tabsRow);
-    dialog.appendChild(body);
-    dialog.appendChild(footer);
-    this.backdrop.appendChild(dialog);
-    document.body.appendChild(this.backdrop);
-
-    this.backdrop.addEventListener("mousedown", (e) => {
-      if (e.target === this.backdrop) {
-        this.close();
-      }
+    // --- EXPORT ---
+    const exportPanel = this.makePanel("export", "Export");
+    const exportRow = document.createElement("div");
+    exportRow.className = "settings-row settings-row-block";
+    const exportText = document.createElement("div");
+    exportText.className = "settings-row-text";
+    const exportTitle = document.createElement("span");
+    exportTitle.className = "settings-row-label";
+    exportTitle.textContent = "Export Studio";
+    const exportDesc = document.createElement("span");
+    exportDesc.className = "settings-row-desc";
+    exportDesc.textContent =
+      "Export standalone HTML, PDF, DOCX (with Pandoc), or stripped Markdown. Batch, merge, and split tools live in the Export Studio.";
+    exportText.append(exportTitle, exportDesc);
+    this.openExportButton = dialogButton("Open Export Studio");
+    this.openExportButton.addEventListener("click", () => {
+      this.shell.close();
+      this.callbacks.onOpenExport();
     });
+    exportRow.append(exportText, this.openExportButton);
+    exportPanel.appendChild(exportRow);
 
-    window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && this.isOpen()) {
-        e.preventDefault();
-        this.close();
+    // --- SHORTCUTS ---
+    const shortcuts = this.makePanel("shortcuts", "Keyboard shortcuts");
+    const shortcutGrid = document.createElement("div");
+    shortcutGrid.className = "shortcuts-grid";
+    for (const shortcut of SHORTCUTS) {
+      const row = document.createElement("div");
+      row.className = "shortcut-row";
+      const keys = document.createElement("kbd");
+      keys.textContent = shortcut.keys;
+      const action = document.createElement("span");
+      action.textContent = shortcut.action;
+      row.append(keys, action);
+      shortcutGrid.appendChild(row);
+    }
+    shortcuts.appendChild(shortcutGrid);
+
+    this.content.append(
+      ...this.panels.values(),
+    );
+    layout.append(nav, this.content);
+
+    for (const button of this.panels.values()) {
+      for (const input of Array.from(button.querySelectorAll("input, select, textarea"))) {
+        input.addEventListener("change", () => this.queuePreview());
       }
-    });
-  }
-
-  private switchTab(tab: "appearance" | "math" | "about"): void {
-    this.appearanceTabBtn.classList.toggle("active", tab === "appearance");
-    this.mathTabBtn.classList.toggle("active", tab === "math");
-    this.aboutTabBtn.classList.toggle("active", tab === "about");
-    this.appearancePanel.classList.toggle("hidden", tab !== "appearance");
-    this.mathPanel.classList.toggle("hidden", tab !== "math");
-    this.aboutPanel.classList.toggle("hidden", tab !== "about");
-    if (tab === "about") {
-      void this.loadAboutInfo();
     }
-  }
 
-  private async loadAboutInfo(): Promise<void> {
-    try {
-      const info = await invoke<AppInfo>("get_app_info");
-      this.aboutPanel.innerHTML = "";
+    this.resetButton = dialogButton("Reset section");
+    this.resetButton.addEventListener("click", () => this.resetActiveSection());
 
-      const card = document.createElement("div");
-      card.className = "tex-detect-box";
-      const title = document.createElement("div");
-      title.className = "about-app-title";
-      title.textContent = `${info.name} v${info.version}`;
-      const desc = document.createElement("div");
-      desc.textContent = info.description;
-      const meta = document.createElement("div");
-      meta.className = "settings-hint";
-      meta.textContent = `Author: ${info.authors} · License: ${info.license}`;
-      card.appendChild(title);
-      card.appendChild(desc);
-      card.appendChild(meta);
+    const cancel = dialogButton("Cancel");
+    cancel.addEventListener("click", () => this.shell.close());
+    const apply = dialogButton("Apply", "primary");
+    apply.addEventListener("click", () => this.handleApply());
 
-      const notesSec = document.createElement("section");
-      notesSec.className = "settings-section";
-      const notesH = document.createElement("h3");
-      notesH.textContent = "Release Notes";
-      const notesPre = document.createElement("pre");
-      notesPre.className = "about-markdown-pre";
-      notesPre.textContent = info.releaseNotes;
-      notesSec.appendChild(notesH);
-      notesSec.appendChild(notesPre);
-
-      const creditsSec = document.createElement("section");
-      creditsSec.className = "settings-section";
-      const creditsH = document.createElement("h3");
-      creditsH.textContent = "Credits & Open-Source Attributions";
-      const creditsPre = document.createElement("pre");
-      creditsPre.className = "about-markdown-pre";
-      creditsPre.textContent = info.credits;
-      creditsSec.appendChild(creditsH);
-      creditsSec.appendChild(creditsPre);
-
-      this.aboutPanel.appendChild(card);
-      this.aboutPanel.appendChild(notesSec);
-      this.aboutPanel.appendChild(creditsSec);
-    } catch (err) {
-      this.aboutPanel.textContent = `Failed to load app info: ${String(err)}`;
-    }
+    const spacer = document.createElement("span");
+    spacer.className = "settings-footer-spacer";
+    this.shell.footer.append(this.resetButton, spacer, cancel, apply);
+    this.shell.body.append(searchWrap, layout);
   }
 
   open(params: {
@@ -518,8 +568,10 @@ export class SettingsModal {
     projectName: string | null;
     detection: TexDetectionResult | null;
     settingsPath: string;
-    initialTab?: "appearance" | "math" | "about";
+    initialSection?: SettingsSection;
   }): void {
+    this.applied = false;
+    this.suppressPreview = true;
     this.currentOverridesMap = { ...params.settings.themeOverrides };
 
     this.themeSelect.value = params.settings.theme;
@@ -529,6 +581,8 @@ export class SettingsModal {
     this.previewSizeInput.value = String(params.settings.previewFontSize);
     this.lineHeightInput.value = String(params.settings.lineHeight);
     this.contentWidthInput.value = String(params.settings.contentWidth);
+    this.autosaveInput.checked = params.settings.autosave;
+    this.loadRemoteInput.checked = params.settings.loadRemoteImages !== false;
     this.populateThemeColorPickers();
 
     this.engineSelect.value = params.settings.mathEngine;
@@ -537,21 +591,191 @@ export class SettingsModal {
     if (params.projectRoot) {
       this.activeScope = "project";
       this.scopeBadge.textContent = `Project: ${params.projectName ?? params.projectRoot}`;
-      const projCfg = params.settings.projectMathConfigs[params.projectRoot];
-      this.macrosArea.value = projCfg?.macros ?? params.settings.globalMacros;
-      this.preambleArea.value = projCfg?.preamble ?? params.settings.globalPreamble;
+      const projectConfig = params.settings.projectMathConfigs[params.projectRoot];
+      this.macrosArea.value = projectConfig?.macros ?? params.settings.globalMacros;
+      this.preambleArea.value = projectConfig?.preamble ?? params.settings.globalPreamble;
     } else {
       this.activeScope = "global";
-      this.scopeBadge.textContent = "Global Defaults";
+      this.scopeBadge.textContent = "Global defaults";
       this.macrosArea.value = params.settings.globalMacros;
       this.preambleArea.value = params.settings.globalPreamble;
     }
 
     this.cacheStatusEl.textContent = "";
-    this.settingsPathEl.textContent = `Config file: ${params.settingsPath}`;
+    this.settingsPathEl.textContent = params.settingsPath;
     this.renderDetection(params.detection);
-    this.switchTab(params.initialTab ?? "appearance");
-    this.backdrop.classList.remove("hidden");
+    this.searchInput.value = "";
+    this.showSection(params.initialSection ?? "appearance");
+
+    this.shell.setTitle("Settings");
+    this.shell.open();
+    this.suppressPreview = false;
+  }
+
+  isOpen(): boolean {
+    return this.shell.isOpen();
+  }
+
+  close(): void {
+    this.shell.close();
+  }
+
+  private makePanel(id: SettingsSection, title: string): HTMLElement {
+    const panel = document.createElement("section");
+    panel.className = "settings-panel hidden";
+    panel.dataset.section = id;
+
+    const heading = document.createElement("h3");
+    heading.className = "settings-panel-title";
+    heading.textContent = title;
+    panel.appendChild(heading);
+
+    this.panels.set(id, panel);
+    return panel;
+  }
+
+  private select(options: Array<{ value: string; label: string }>): HTMLSelectElement {
+    const select = document.createElement("select");
+    select.className = "settings-input";
+    for (const option of options) {
+      const el = document.createElement("option");
+      el.value = option.value;
+      el.textContent = option.label;
+      select.appendChild(el);
+    }
+    return select;
+  }
+
+  private numberInput(min: number, max: number, step: number): HTMLInputElement {
+    const input = document.createElement("input");
+    input.type = "number";
+    input.className = "settings-input settings-number";
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    return input;
+  }
+
+  private sizeControl(input: HTMLInputElement, suffix: string): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "settings-size-control";
+    const label = document.createElement("span");
+    label.textContent = suffix;
+    wrap.append(input, label);
+    return wrap;
+  }
+
+  private addRow(
+    parent: HTMLElement,
+    label: string,
+    description: string,
+    control: HTMLElement,
+  ): void {
+    const row = document.createElement("div");
+    row.className = "settings-row";
+    row.dataset.search = `${label} ${description}`.toLowerCase();
+
+    const text = document.createElement("div");
+    text.className = "settings-row-text";
+    const title = document.createElement("span");
+    title.className = "settings-row-label";
+    title.textContent = label;
+    const desc = document.createElement("span");
+    desc.className = "settings-row-desc";
+    desc.textContent = description;
+    text.append(title, desc);
+
+    const controlWrap = document.createElement("div");
+    controlWrap.className = "settings-row-control";
+    controlWrap.appendChild(control);
+
+    row.append(text, controlWrap);
+    parent.appendChild(row);
+  }
+
+  private showSection(section: SettingsSection): void {
+    this.activeSection = section;
+    for (const [id, button] of this.nav) {
+      button.classList.toggle("active", id === section);
+    }
+    for (const [id, panel] of this.panels) {
+      panel.classList.toggle("hidden", id !== section);
+    }
+    this.searchInput.value = "";
+    this.applyFilter("");
+  }
+
+  private applyFilter(query: string): void {
+    const q = query.trim().toLowerCase();
+    if (!q) {
+      for (const [id, panel] of this.panels) {
+        panel.classList.toggle("hidden", id !== this.activeSection);
+        for (const row of Array.from(panel.querySelectorAll<HTMLElement>(".settings-row"))) {
+          row.classList.remove("hidden");
+        }
+      }
+      for (const button of this.nav.values()) {
+        button.classList.remove("dimmed");
+      }
+      return;
+    }
+
+    for (const [id, panel] of this.panels) {
+      let hasMatch = false;
+      for (const row of Array.from(panel.querySelectorAll<HTMLElement>(".settings-row"))) {
+        const haystack = `${row.dataset.search ?? ""} ${row.textContent ?? ""}`.toLowerCase();
+        const match = haystack.includes(q);
+        row.classList.toggle("hidden", !match);
+        hasMatch = hasMatch || match;
+      }
+      panel.classList.toggle("hidden", !hasMatch);
+      this.nav.get(id)?.classList.toggle("dimmed", !hasMatch);
+    }
+  }
+
+  private queuePreview(): void {
+    if (this.suppressPreview) {
+      return;
+    }
+    this.callbacks.onPreviewSettings(this.previewPatch());
+  }
+
+  private previewPatch(): SettingsPreviewPatch {
+    const clamp = (value: number, min: number, max: number, fallback: number): number =>
+      Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+    return {
+      theme: this.themeSelect.value as ThemeId,
+      fontFamily: this.fontSelect.value as FontFamilyChoice,
+      editorFontSize: Math.round(clamp(Number(this.editorSizeInput.value), 11, 24, 14)),
+      previewFontSize: Math.round(clamp(Number(this.previewSizeInput.value), 12, 28, 16)),
+      lineHeight: Number(clamp(Number(this.lineHeightInput.value), 1.2, 2.3, 1.7).toFixed(2)),
+      contentWidth: Math.round(clamp(Number(this.contentWidthInput.value), 520, 1400, 780)),
+      loadRemoteImages: this.loadRemoteInput.checked,
+    };
+  }
+
+  private resetActiveSection(): void {
+    if (this.activeSection === "appearance") {
+      this.themeSelect.value = "system";
+      this.presetSelect.value = "developer";
+      delete this.currentOverridesMap[resolveThemeId("system")];
+      this.populateThemeColorPickers();
+    } else if (this.activeSection === "editor") {
+      this.autosaveInput.checked = false;
+      this.editorSizeInput.value = "14";
+    } else if (this.activeSection === "preview") {
+      this.fontSelect.value = "sans";
+      this.previewSizeInput.value = "16";
+      this.lineHeightInput.value = "1.7";
+      this.contentWidthInput.value = "780";
+      this.loadRemoteInput.checked = true;
+    } else if (this.activeSection === "math") {
+      this.engineSelect.value = "builtin";
+      this.builtinSelect.value = "katex";
+      this.macrosArea.value = "";
+      this.preambleArea.value = "";
+    }
+    this.queuePreview();
   }
 
   private populateThemeColorPickers(): void {
@@ -574,9 +798,6 @@ export class SettingsModal {
     for (const key of Object.keys(this.colorInputs) as Array<keyof ThemeColorOverrides>) {
       this.colorInputs[key].value = saved[key] ?? defaults[key];
       this.colorInputs[key].dataset.dirty = saved[key] ? "true" : "false";
-      this.colorInputs[key].onchange = () => {
-        this.colorInputs[key].dataset.dirty = "true";
-      };
     }
   }
 
@@ -589,7 +810,7 @@ export class SettingsModal {
     this.populateThemeColorPickers();
   }
 
-  private handleSave(): void {
+  private handleApply(): void {
     const resolvedThemeKey = resolveThemeId(this.themeSelect.value as ThemeId);
     const themeOverrides: ThemeColorOverrides = {};
     for (const key of Object.keys(this.colorInputs) as Array<keyof ThemeColorOverrides>) {
@@ -598,86 +819,75 @@ export class SettingsModal {
       }
     }
 
-    const clamp = (val: number, min: number, max: number, fallback: number): number =>
-      Number.isFinite(val) ? Math.min(max, Math.max(min, val)) : fallback;
-
+    const preview = this.previewPatch();
+    this.applied = true;
     this.callbacks.onApplySettings({
       mathEngine: this.engineSelect.value as MathEngineMode,
       builtinMathEngine: this.builtinSelect.value as BuiltinMathEngine,
       macros: this.macrosArea.value,
       preamble: this.preambleArea.value,
       scope: this.activeScope,
-      theme: this.themeSelect.value as ThemeId,
+      theme: preview.theme,
       layoutPreset: this.presetSelect.value as LayoutPreset,
-      fontFamily: this.fontSelect.value as FontFamilyChoice,
-      editorFontSize: Math.round(clamp(Number(this.editorSizeInput.value), 11, 24, 14)),
-      previewFontSize: Math.round(clamp(Number(this.previewSizeInput.value), 12, 28, 16)),
-      lineHeight: Number(clamp(Number(this.lineHeightInput.value), 1.2, 2.3, 1.7).toFixed(2)),
-      contentWidth: Math.round(clamp(Number(this.contentWidthInput.value), 520, 1400, 780)),
+      fontFamily: preview.fontFamily,
+      editorFontSize: preview.editorFontSize,
+      previewFontSize: preview.previewFontSize,
+      lineHeight: preview.lineHeight,
+      contentWidth: preview.contentWidth,
+      autosave: this.autosaveInput.checked,
+      loadRemoteImages: preview.loadRemoteImages,
       resolvedThemeKey,
       themeOverrides,
     });
-    this.close();
+    this.shell.close();
   }
 
-  close(): void {
-    this.backdrop.classList.add("hidden");
-  }
-
-  isOpen(): boolean {
-    return !this.backdrop.classList.contains("hidden");
-  }
-
-  private renderDetection(det: TexDetectionResult | null): void {
-    this.detectionList.innerHTML = "";
-    if (!det) {
+  private renderDetection(detection: TexDetectionResult | null): void {
+    this.detectionList.replaceChildren();
+    if (!detection) {
       this.detectionList.textContent = "Detection pending…";
       return;
     }
 
     const summary = document.createElement("div");
-    summary.className = det.available ? "tex-status-ok" : "tex-status-none";
-    summary.textContent = det.available
-      ? `${det.distribution} detected (preferred: ${det.preferredEngine ?? "none"} + dvisvgm)`
+    summary.className = detection.available ? "tex-status-ok" : "tex-status-none";
+    summary.textContent = detection.available
+      ? `${detection.distribution} detected (preferred: ${detection.preferredEngine ?? "none"} + dvisvgm)`
       : "No native TeX engine + dvisvgm found on PATH or standard install folders. Built-in KaTeX/MathJax works offline.";
     this.detectionList.appendChild(summary);
 
     const grid = document.createElement("div");
     grid.className = "tex-bin-grid";
     const bins = [
-      ["xelatex", det.xelatex],
-      ["latex", det.latex],
-      ["pdflatex", det.pdflatex],
-      ["dvisvgm", det.dvisvgm],
+      ["xelatex", detection.xelatex],
+      ["latex", detection.latex],
+      ["pdflatex", detection.pdflatex],
+      ["dvisvgm", detection.dvisvgm],
     ] as const;
 
     for (const [label, info] of bins) {
       const nameEl = document.createElement("span");
       nameEl.className = "tex-bin-name";
       nameEl.textContent = label;
-
       const pathEl = document.createElement("span");
       pathEl.className = info ? "tex-bin-path" : "tex-bin-missing";
       pathEl.textContent = info ? info.path : "Not found";
       if (info?.version) {
         pathEl.title = info.version;
       }
-
-      grid.appendChild(nameEl);
-      grid.appendChild(pathEl);
+      grid.append(nameEl, pathEl);
     }
-
     this.detectionList.appendChild(grid);
   }
 }
 
 function normalizeHex(raw: string, fallback: string): string {
-  const val = raw.trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(val)) {
-    return val.toLowerCase();
+  const value = raw.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(value)) {
+    return value.toLowerCase();
   }
-  if (/^#[0-9a-fA-F]{3}$/.test(val)) {
-    return `#${val[1]}${val[1]}${val[2]}${val[2]}${val[3]}${val[3]}`.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(value)) {
+    return `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`.toLowerCase();
   }
   return fallback;
 }

@@ -9,6 +9,7 @@ export interface EditorToolbarActions {
   onQuote: () => void;
   onCodeBlock: () => void;
   onTable: () => void;
+  onEditTable: () => void;
   onLink: () => void;
   onImage: () => void;
   onMath: () => void;
@@ -116,6 +117,14 @@ export class EditorToolbar {
         "Table",
         "Insert GFM table",
         actions.onTable,
+      ),
+    );
+    insertGroup.appendChild(
+      this.iconLabelBtn(
+        '<rect x="2.5" y="3.5" width="13" height="11" rx="1.5"/><path d="M2.5 7.5h13M2.5 11h13M7 3.5v11M11.5 3.5v11"/><path d="m8.5 9.5-1 1.2 1 1.2M12 9.5l1 1.2-1 1.2"/>',
+        "Edit table",
+        "Edit the table at the cursor",
+        actions.onEditTable,
       ),
     );
     insertGroup.appendChild(

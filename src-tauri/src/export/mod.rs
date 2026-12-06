@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
 use crate::error::AppError;
-use crate::export::html::build_standalone_html;
+use crate::export::html::{build_standalone_html, inline_local_images};
 use crate::export::markdown_ops::{
     merge_markdown_files, split_markdown_by_heading, strip_yaml_front_matter, SplitSection,
 };
@@ -80,6 +80,11 @@ pub async fn export_single_document(
                 Some(h) if !h.trim().is_empty() => h,
                 _ => render_markdown(&req.markdown)?.html,
             };
+            let base_dir = req
+                .source_path
+                .as_deref()
+                .and_then(|path| Path::new(path).parent());
+            let body_html = inline_local_images(&body_html, base_dir);
             let html = build_standalone_html(&req.title, &body_html, req.extra_css.as_deref());
             write_file_atomic(&req.output_path, &html).await?;
             Ok(ExportItemOutcome {

@@ -3,9 +3,23 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { renderMathInContainer, type MathRenderConfig } from "./mathRenderer";
 import { highlightCodeBlocks } from "./codeHighlighter";
 import { renderMermaidDiagrams } from "./mermaidRenderer";
+import {
+  classifyImageSource,
+  resolveRelativePath,
+  safeDecodeURIComponent,
+  toLocalImagePath,
+} from "../utils/markdownPaths";
+import { tableToMarkdown, type TableAlign, type TableModel } from "../utils/tableModel";
 
 export interface PreviewCallbacks {
   onOpenRelativeFile: (absPath: string) => void;
+  /** Maps a root-relative path such as `/images/a.png` to the open project root. */
+  resolveProjectPath?: (rootRelative: string) => string | null;
+  /** Replaces a 1-based, inclusive line range in the Markdown source. */
+  onReplaceLines?: (startLine: number, endLine: number, markdown: string) => void;
+  /** Lets the shell pause re-rendering while a preview table is being edited. */
+  onTableEditStateChange?: (editing: boolean) => void;
+  onInsertTableRequested?: () => void;
 }
 
 interface SourcePosAnchor {
@@ -13,41 +27,15 @@ interface SourcePosAnchor {
   offsetTop: number;
 }
 
-function isExternalOrDataUrl(url: string): boolean {
-  return /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(url.trim());
+interface FailedRemoteImage {
+  src: string;
+  alt: string;
+  title: string;
 }
 
-function resolveRelativePath(baseDir: string, relUrl: string): string {
-  const cleanRel = decodeURIComponent(relUrl.split(/[?#]/)[0] ?? "");
-  const isWindows = baseDir.includes("\\") || /^[A-Za-z]:/.test(baseDir);
-  const sep = isWindows ? "\\" : "/";
-
-  const baseParts = baseDir.replace(/[\\/]+$/, "").split(/[\\/]/);
-  const relParts = cleanRel.split(/[\\/]/);
-
-  const stack: string[] = [];
-  for (const part of baseParts) {
-    if (part !== "") {
-      stack.push(part);
-    }
-  }
-
-  const rootPrefix = !isWindows && baseDir.startsWith("/") ? "/" : "";
-
-  for (const seg of relParts) {
-    if (!seg || seg === ".") {
-      continue;
-    }
-    if (seg === "..") {
-      if (stack.length > (isWindows ? 1 : 0)) {
-        stack.pop();
-      }
-    } else {
-      stack.push(seg);
-    }
-  }
-
-  return `${rootPrefix}${stack.join(sep)}`;
+interface TableRange {
+  startLine: number;
+  endLine: number;
 }
 
 function parseStartLine(sourcepos: string | null): number | null {
@@ -62,17 +50,83 @@ function parseStartLine(sourcepos: string | null): number | null {
   return Number.isFinite(line) ? line : null;
 }
 
+function parseTableRange(sourcepos: string | null): TableRange | null {
+  if (!sourcepos) {
+    return null;
+  }
+  const match = /^(\d+):\d+-(\d+):\d+$/.exec(sourcepos.trim());
+  if (!match) {
+    return null;
+  }
+  const startLine = Number.parseInt(match[1], 10);
+  const endLine = Number.parseInt(match[2], 10);
+  if (!Number.isFinite(startLine) || !Number.isFinite(endLine)) {
+    return null;
+  }
+  return { startLine, endLine };
+}
+
+function cellText(cell: HTMLElement): string {
+  return cell.innerText
+    .replace(/\u00a0/g, " ")
+    .replace(/\r\n?/g, "\n")
+    .replace(/\n{2,}/g, "\n")
+    .trim();
+}
+
+function tableModelFromElement(table: HTMLTableElement): TableModel {
+  const headerRow = table.tHead?.rows[0] ?? table.rows[0] ?? null;
+  const headerCells = headerRow ? Array.from(headerRow.cells) : [];
+  const bodyRows: HTMLTableRowElement[] = [];
+  if (table.tBodies.length > 0) {
+    for (const body of Array.from(table.tBodies)) {
+      bodyRows.push(...Array.from(body.rows));
+    }
+  } else {
+    bodyRows.push(...Array.from(table.rows).slice(headerRow ? 1 : 0));
+  }
+
+  const columnCount = Math.max(
+    headerCells.length,
+    ...bodyRows.map((row) => row.cells.length),
+  );
+
+  const alignOf = (cell: HTMLTableCellElement | undefined): TableAlign => {
+    const value = (cell?.getAttribute("align") ?? cell?.style.textAlign ?? "left").toLowerCase();
+    return value === "center" || value === "right" ? value : "left";
+  };
+
+  return {
+    header: Array.from({ length: columnCount }, (_, col) =>
+      headerCells[col] ? cellText(headerCells[col]) : "",
+    ),
+    rows: bodyRows.map((row) =>
+      Array.from({ length: columnCount }, (_, col) =>
+        row.cells[col] ? cellText(row.cells[col]) : "",
+      ),
+    ),
+    aligns: Array.from({ length: columnCount }, (_, col) => alignOf(headerCells[col])),
+  };
+}
+
 /**
  * Renders sanitized Markdown HTML with syntax highlighting, math, Mermaid diagrams,
- * relative images/links, anchor scrolling, and `data-sourcepos` scroll mapping.
+ * relative images/links, anchor scrolling, editable tables, and `data-sourcepos` scroll mapping.
  */
 export class MarkdownPreview {
   private readonly container: HTMLElement;
   private readonly article: HTMLElement;
   private readonly callbacks: PreviewCallbacks;
+  private readonly insertTableButton: HTMLButtonElement;
   private renderSeq = 0;
   private currentBaseDir: string | null = null;
+  private currentProjectRoot: string | null = null;
   private cachedAnchors: SourcePosAnchor[] | null = null;
+  private loadRemoteImages = true;
+  private failedRemoteImages: FailedRemoteImage[] = [];
+  private editingTable: HTMLTableElement | null = null;
+  private editingTableRange: TableRange | null = null;
+  private editingTableOriginal: HTMLTableElement | null = null;
 
   constructor(parent: HTMLElement, callbacks: PreviewCallbacks) {
     this.callbacks = callbacks;
@@ -84,12 +138,35 @@ export class MarkdownPreview {
     this.article.className = "markdown-body";
     this.container.appendChild(this.article);
 
+    this.insertTableButton = document.createElement("button");
+    this.insertTableButton.type = "button";
+    this.insertTableButton.className = "preview-insert-table-btn";
+    this.insertTableButton.textContent = "+ Table";
+    this.insertTableButton.title = "Insert a table at the cursor";
+    this.insertTableButton.addEventListener("click", () => {
+      this.callbacks.onInsertTableRequested?.();
+    });
+
     parent.appendChild(this.container);
+    parent.appendChild(this.insertTableButton);
 
     this.article.addEventListener("click", (e) => this.handleLinkClick(e));
+    this.article.addEventListener("dblclick", (e) => {
+      const table = (e.target as HTMLElement | null)?.closest("table");
+      const wrap = table?.closest<HTMLElement>(".mdlab-table-wrap");
+      if (table instanceof HTMLTableElement && wrap) {
+        this.beginTableEdit(wrap, table);
+      }
+    });
+
     window.addEventListener("resize", () => {
       this.cachedAnchors = null;
     });
+    window.addEventListener("online", () => this.retryFailedRemoteImages());
+  }
+
+  setLoadRemoteImages(load: boolean): void {
+    this.loadRemoteImages = load;
   }
 
   async updateHtml(
@@ -97,11 +174,14 @@ export class MarkdownPreview {
     mathConfig: MathRenderConfig,
     baseDir: string | null,
     preserveScroll = true,
+    projectRoot: string | null = null,
   ): Promise<void> {
     const seq = ++this.renderSeq;
     const previousScrollTop = this.container.scrollTop;
     this.currentBaseDir = baseDir;
+    this.currentProjectRoot = projectRoot;
     this.cachedAnchors = null;
+    this.failedRemoteImages = [];
 
     const cleanHtml = DOMPurify.sanitize(rawHtml, {
       USE_PROFILES: { html: true },
@@ -112,11 +192,13 @@ export class MarkdownPreview {
         "data-math-id",
         "data-math-display",
         "data-math-tex",
+        "align",
       ],
     });
     this.article.innerHTML = cleanHtml;
 
-    this.resolveRelativeImages(baseDir);
+    this.resolveImages(baseDir);
+    this.decorateTables();
     highlightCodeBlocks(this.article);
 
     await Promise.all([
@@ -132,19 +214,378 @@ export class MarkdownPreview {
     }
   }
 
-  private resolveRelativeImages(baseDir: string | null): void {
-    const imgs = this.article.querySelectorAll<HTMLImageElement>("img");
+  private resolveImages(baseDir: string | null): void {
+    const imgs = Array.from(this.article.querySelectorAll<HTMLImageElement>("img"));
     for (const img of imgs) {
-      const rawSrc = img.getAttribute("src");
+      const rawSrc = img.getAttribute("src")?.trim();
       if (!rawSrc) {
         continue;
       }
-      if (!isExternalOrDataUrl(rawSrc) && baseDir) {
-        const absPath = resolveRelativePath(baseDir, rawSrc);
-        img.src = convertFileSrc(absPath);
+      img.loading = "lazy";
+
+      const kind = classifyImageSource(rawSrc);
+      if (kind === "data") {
+        continue;
+      }
+
+      if (kind === "remote") {
+        if (!this.loadRemoteImages) {
+          this.replaceWithRemotePlaceholder(img, rawSrc);
+          continue;
+        }
+        this.attachRemoteErrorFallback(img, rawSrc);
+        continue;
+      }
+
+      const localPath = toLocalImagePath(rawSrc, kind, baseDir);
+      if (!localPath) {
+        this.replaceWithImageFallback(
+          img,
+          rawSrc,
+          "Save this file to resolve relative images.",
+        );
+        continue;
+      }
+
+      img.src = convertFileSrc(localPath);
+
+      let projectCandidate: string | null = null;
+      if (kind === "abs-posix" && this.currentProjectRoot) {
+        const resolved =
+          this.callbacks.resolveProjectPath?.(rawSrc) ??
+          resolveRelativePath(this.currentProjectRoot, rawSrc);
+        projectCandidate = convertFileSrc(resolved);
+      }
+
+      let triedProjectCandidate = false;
+      img.addEventListener("error", () => {
+        if (projectCandidate && !triedProjectCandidate) {
+          triedProjectCandidate = true;
+          img.src = projectCandidate;
+          return;
+        }
+        this.replaceWithImageFallback(img, rawSrc);
+      });
+    }
+  }
+
+  private attachRemoteErrorFallback(img: HTMLImageElement, rawSrc: string): void {
+    img.addEventListener(
+      "error",
+      () => {
+        this.failedRemoteImages.push({
+          src: rawSrc,
+          alt: img.alt,
+          title: img.title,
+        });
+        this.replaceWithImageFallback(img, rawSrc, "Remote image could not be loaded.");
+      },
+      { once: true },
+    );
+  }
+
+  private retryFailedRemoteImages(): void {
+    if (!this.loadRemoteImages) {
+      return;
+    }
+    const failed = this.failedRemoteImages.splice(0);
+    for (const item of failed) {
+      const existing = this.article.querySelector<HTMLElement>(
+        `[data-mdlab-failed-src="${CSS.escape(item.src)}"]`,
+      );
+      if (!existing) {
+        continue;
+      }
+      const img = document.createElement("img");
+      img.src = item.src;
+      img.alt = item.alt;
+      if (item.title) {
+        img.title = item.title;
       }
       img.loading = "lazy";
+      this.attachRemoteErrorFallback(img, item.src);
+      existing.replaceWith(img);
     }
+  }
+
+  private replaceWithImageFallback(
+    img: HTMLImageElement,
+    rawSrc: string,
+    hint?: string,
+  ): void {
+    if (!img.isConnected) {
+      return;
+    }
+    const span = document.createElement("span");
+    span.className = "img-fallback";
+    span.textContent = img.alt.trim() || "Image unavailable";
+    span.title = [hint, `Could not load: ${rawSrc}`].filter(Boolean).join(" ");
+    span.dataset.mdlabFailedSrc = rawSrc;
+    img.replaceWith(span);
+  }
+
+  private replaceWithRemotePlaceholder(img: HTMLImageElement, rawSrc: string): void {
+    const wrap = document.createElement("span");
+    wrap.className = "img-fallback img-fallback-remote";
+
+    const label = document.createElement("span");
+    label.textContent = img.alt.trim() || "Remote image";
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "img-load-remote-btn";
+    button.textContent = "Load";
+    button.title = `Load remote image: ${rawSrc}`;
+
+    button.addEventListener("click", () => {
+      const next = document.createElement("img");
+      next.src = rawSrc;
+      next.alt = img.alt;
+      if (img.title) {
+        next.title = img.title;
+      }
+      next.loading = "lazy";
+      this.attachRemoteErrorFallback(next, rawSrc);
+      wrap.replaceWith(next);
+    });
+
+    wrap.appendChild(label);
+    wrap.appendChild(button);
+    img.replaceWith(wrap);
+  }
+
+  private decorateTables(): void {
+    const tables = Array.from(this.article.querySelectorAll<HTMLTableElement>("table"));
+    for (const table of tables) {
+      if (table.parentElement?.classList.contains("mdlab-table-wrap")) {
+        continue;
+      }
+      const range = parseTableRange(table.getAttribute("data-sourcepos"));
+      if (!range) {
+        continue;
+      }
+
+      const wrap = document.createElement("div");
+      wrap.className = "mdlab-table-wrap";
+      table.replaceWith(wrap);
+      wrap.appendChild(table);
+
+      const toolbar = document.createElement("div");
+      toolbar.className = "mdlab-table-toolbar";
+
+      const editBtn = this.tableButton("Edit", "Edit this table in place");
+      const addRowBtn = this.tableButton("+ Row", "Append a row");
+      const addColBtn = this.tableButton("+ Column", "Append a column");
+      const doneBtn = this.tableButton("Done", "Commit table changes (Ctrl+Enter)", "primary");
+      const cancelBtn = this.tableButton("Cancel", "Discard table changes");
+      editBtn.dataset.tableAction = "edit";
+      addRowBtn.dataset.tableAction = "add-row";
+      addColBtn.dataset.tableAction = "add-column";
+      doneBtn.dataset.tableAction = "done";
+      cancelBtn.dataset.tableAction = "cancel";
+
+      editBtn.addEventListener("click", () => this.beginTableEdit(wrap, table));
+      addRowBtn.addEventListener("click", () => {
+        if (this.editingTable !== table) {
+          this.beginTableEdit(wrap, table);
+        }
+        this.appendTableRow(table);
+      });
+      addColBtn.addEventListener("click", () => {
+        if (this.editingTable !== table) {
+          this.beginTableEdit(wrap, table);
+        }
+        this.appendTableColumn(table);
+      });
+      doneBtn.addEventListener("click", () => this.commitTableEdit());
+      cancelBtn.addEventListener("click", () => this.cancelTableEdit());
+
+      toolbar.append(editBtn, addRowBtn, addColBtn, doneBtn, cancelBtn);
+      wrap.appendChild(toolbar);
+      this.syncTableToolbar(wrap);
+
+      table.addEventListener("keydown", (event) => {
+        if (this.editingTable !== table) {
+          return;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          this.cancelTableEdit();
+          return;
+        }
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          this.commitTableEdit();
+          return;
+        }
+        if (event.key === "Tab") {
+          event.preventDefault();
+          this.moveTableFocus(table, event.shiftKey ? -1 : 1);
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          document.execCommand("insertLineBreak");
+        }
+      });
+    }
+  }
+
+  private moveTableFocus(table: HTMLTableElement, direction: -1 | 1): void {
+    const cells = Array.from(table.querySelectorAll<HTMLTableCellElement>("th, td"));
+    if (cells.length === 0) {
+      return;
+    }
+    const active = document.activeElement as HTMLElement | null;
+    const currentIndex = cells.findIndex((cell) => cell === active || cell.contains(active));
+    if (currentIndex === -1) {
+      cells[0].focus();
+      return;
+    }
+    const nextIndex = currentIndex + direction;
+    if (nextIndex >= 0 && nextIndex < cells.length) {
+      cells[nextIndex].focus();
+      return;
+    }
+    if (direction > 0 && nextIndex >= cells.length) {
+      this.appendTableRow(table);
+    }
+  }
+
+  private tableButton(
+    label: string,
+    title: string,
+    variant?: "primary",
+  ): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className =
+      variant === "primary"
+        ? "mdlab-table-btn mdlab-table-btn-primary"
+        : "mdlab-table-btn";
+    button.textContent = label;
+    button.title = title;
+    return button;
+  }
+
+  /** Enables only the actions that make sense for the current table state. */
+  private syncTableToolbar(wrap: HTMLElement): void {
+    const editing = wrap.classList.contains("editing");
+    const setEnabled = (action: string, enabled: boolean): void => {
+      const button = wrap.querySelector<HTMLButtonElement>(
+        `[data-table-action="${action}"]`,
+      );
+      if (button) {
+        button.disabled = !enabled;
+      }
+    };
+    setEnabled("edit", !editing);
+    setEnabled("add-row", !this.editingTable || editing);
+    setEnabled("add-column", !this.editingTable || editing);
+    setEnabled("done", editing);
+    setEnabled("cancel", editing);
+  }
+
+  private beginTableEdit(wrap: HTMLElement, table: HTMLTableElement): void {
+    if (this.editingTable) {
+      return;
+    }
+    const range = parseTableRange(table.getAttribute("data-sourcepos"));
+    if (!range) {
+      return;
+    }
+
+    this.editingTable = table;
+    this.editingTableRange = range;
+    this.editingTableOriginal = table.cloneNode(true) as HTMLTableElement;
+
+    wrap.classList.add("editing");
+    this.syncTableToolbar(wrap);
+    for (const cell of Array.from(table.querySelectorAll<HTMLTableCellElement>("th, td"))) {
+      cell.contentEditable = "true";
+      cell.spellcheck = false;
+    }
+
+    const firstCell = table.querySelector<HTMLTableCellElement>("th, td");
+    firstCell?.focus();
+    this.callbacks.onTableEditStateChange?.(true);
+  }
+
+  private appendTableRow(table: HTMLTableElement): void {
+    if (this.editingTable !== table) {
+      return;
+    }
+    const columnCount = table.rows[0]?.cells.length ?? 1;
+    const body = table.tBodies[0] ?? table.createTBody();
+    const row = body.insertRow();
+    for (let index = 0; index < columnCount; index += 1) {
+      const cell = row.insertCell();
+      cell.contentEditable = "true";
+      cell.spellcheck = false;
+      cell.textContent = "";
+    }
+    row.cells[0]?.focus();
+  }
+
+  private appendTableColumn(table: HTMLTableElement): void {
+    if (this.editingTable !== table) {
+      return;
+    }
+    for (const row of Array.from(table.rows)) {
+      const header = row.parentElement?.tagName === "THEAD";
+      const cell = document.createElement(header ? "th" : "td");
+      cell.contentEditable = "true";
+      cell.spellcheck = false;
+      row.appendChild(cell);
+    }
+    table.rows[0]?.cells[table.rows[0].cells.length - 1]?.focus();
+  }
+
+  private endTableEdit(): void {
+    if (!this.editingTable) {
+      return;
+    }
+    for (const cell of Array.from(
+      this.editingTable.querySelectorAll<HTMLTableCellElement>("th, td"),
+    )) {
+      cell.contentEditable = "false";
+    }
+    const wrap = this.editingTable.closest<HTMLElement>(".mdlab-table-wrap");
+    if (wrap) {
+      wrap.classList.remove("editing");
+      this.syncTableToolbar(wrap);
+    }
+    this.editingTable = null;
+    this.editingTableRange = null;
+    this.editingTableOriginal = null;
+    this.callbacks.onTableEditStateChange?.(false);
+  }
+
+  private commitTableEdit(): void {
+    const table = this.editingTable;
+    const range = this.editingTableRange;
+    if (!table || !range) {
+      return;
+    }
+    const markdown = tableToMarkdown(tableModelFromElement(table));
+    this.endTableEdit();
+    this.callbacks.onReplaceLines?.(range.startLine, range.endLine, markdown);
+  }
+
+  private cancelTableEdit(): void {
+    const table = this.editingTable;
+    const original = this.editingTableOriginal;
+    if (!table || !original) {
+      return;
+    }
+    this.endTableEdit();
+    table.replaceWith(original);
+    this.cachedAnchors = null;
+  }
+
+  isEditingTable(): boolean {
+    return this.editingTable !== null;
   }
 
   private handleLinkClick(e: MouseEvent): void {
@@ -170,10 +611,14 @@ export class MarkdownPreview {
       return;
     }
 
-    if (!isExternalOrDataUrl(href) && this.currentBaseDir) {
+    const kind = classifyImageSource(href);
+    if ((kind === "relative" || kind === "abs-posix" || kind === "abs-win") && this.currentBaseDir) {
       const [filePart, hashPart] = href.split("#");
       if (filePart && /\.(md|markdown|mdx)$/i.test(filePart)) {
-        const absPath = resolveRelativePath(this.currentBaseDir, filePart);
+        const absPath =
+          kind === "abs-posix" && this.currentProjectRoot
+            ? resolveRelativePath(this.currentProjectRoot, filePart)
+            : resolveRelativePath(this.currentBaseDir, filePart);
         this.callbacks.onOpenRelativeFile(absPath);
       } else if (!filePart && hashPart) {
         this.scrollToAnchor(hashPart);
@@ -185,7 +630,7 @@ export class MarkdownPreview {
     if (!id) {
       return;
     }
-    const decoded = decodeURIComponent(id);
+    const decoded = safeDecodeURIComponent(id);
     const byExact =
       this.article.querySelector<HTMLElement>(`[id="${CSS.escape(decoded)}"]`) ??
       this.article.querySelector<HTMLElement>(`[id="${CSS.escape(`user-content-${decoded}`)}"]`);

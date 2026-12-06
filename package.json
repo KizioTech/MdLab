@@ -1,7 +1,7 @@
 {
   "name": "markdownlab",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Cross-platform offline-first Markdown editor, reader, LaTeX math, and export workspace",
   "author": "KizioTech - Josophat Makawa",
   "license": "MIT",
@@ -10,7 +10,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "node --test tests/markdown.test.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.0",

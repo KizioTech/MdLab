@@ -80,6 +80,10 @@ fn sample_md_extracts_toc_frontmatter_and_math() {
         .iter()
         .any(|t| t.id == "mermaid-diagram" && t.level == 2));
     assert_eq!(result.math_segments.len(), 6);
+    assert!(
+        result.html.contains("<table data-sourcepos=\""),
+        "Rendered HTML tables should carry data-sourcepos attributes for in-place preview editing"
+    );
 }
 
 #[test]

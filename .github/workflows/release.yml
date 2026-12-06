@@ -33,6 +33,9 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Extract release notes
+        run: node .github/scripts/extract-release-notes.mjs
+
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
 
@@ -60,7 +63,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "MarkdownLab ${{ github.ref_name }}"
-          releaseBody: "See CHANGELOG.md for full release notes."
+          releaseBody: ${{ env.RELEASE_NOTES }}
           releaseDraft: false
           prerelease: false
           args: --bundles ${{ matrix.bundles }}

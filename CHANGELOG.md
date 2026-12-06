@@ -1,5 +1,15 @@
 # Release Notes & Changelog
 
+## v0.2.0 — 2026-12-06
+
+Major workflow, UI, image-handling, and packaging upgrade for **MarkdownLab**.
+
+### Highlights
+- **Two-Pane Preferences & Dedicated App Info:** Split Settings into a searchable two-pane window (`Appearance`, `Editor`, `Preview`, `Math & LaTeX`, `Files`, `Export`, `Shortcuts`) with live preview and per-section reset, and added a standalone **About MarkdownLab** modal (`Overview`, scrollable **What's New** collapsible cards, table-formatted **Credits**, and **System** diagnostics + settings folder shortcut).
+- **Visual Toolbar Dialogs & Writer Table Editing:** Replaced static snippet pastes with interactive dialogs (`Table`, `Link` with project/heading validation, `Image` with asset-folder copying & thumbnails, `Code` with full `highlight.js` language search, and `Math` with live KaTeX preview), fixed mid-line block insertion, kept the toolbar available in Preview mode, and added in-place preview table editing for **Writer** layout (`+ Row`, `+ Column`, `Tab`/`Enter`/`Escape`, single-step undo).
+- **Reliable Images & Portable HTML Export:** Enabled remote HTTPS/HTTP images with a **Load remote images** privacy toggle in Settings -> Preview, fixed Windows/POSIX/`file://` paths and `%` filenames, added alt-text fallbacks with offline-recovery retry, tightened `assetProtocol.scope` with runtime directory grants, and inlined local images in standalone HTML exports.
+- **Seamless Windows Upgrades:** Updated the NSIS installer configuration so installing a new release updates existing installations in-place without triggering an uninstall of the prior version.
+
 ## v0.1.0 — 2026-12-01
 
 Initial release of **MarkdownLab**, an offline-first, cross-platform desktop Markdown workspace built with Rust and Tauri v2.

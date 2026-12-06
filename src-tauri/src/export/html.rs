@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use crate::render::math::escape_html;
 
 const STANDALONE_BASE_CSS: &str = r#"
@@ -96,6 +98,7 @@ body {
 .callout-important { border-left-color: #7c3aed; background: rgba(124,58,237,0.1); }
 .mdlab-math-display { display: block; text-align: center; margin: 1em 0; }
 .katex-html { display: none; }
+.mdlab-table-toolbar, .preview-insert-table-btn { display: none !important; }
 .mdlab-tex-svg svg, .mdlab-mermaid svg, .markdown-body img { max-width: 100%; height: auto; }
 @media print {
   body { padding: 0; font-size: 11pt; }
@@ -122,4 +125,252 @@ pub fn build_standalone_html(title: &str, body_html: &str, extra_css: Option<&st
          </body>\n\
          </html>\n"
     )
+}
+
+/// Turns local `<img>` sources into `data:` URIs so exported HTML is portable.
+///
+/// The preview rewrites local images to `asset.localhost` URLs, so both those
+/// URLs and plain relative/absolute paths are resolved here. Remote and `data:`
+/// sources are left untouched.
+pub fn inline_local_images(html: &str, base_dir: Option<&Path>) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+
+    while let Some(index) = rest.find("<img") {
+        out.push_str(&rest[..index]);
+        let after = &rest[index..];
+        let end = match after.find('>') {
+            Some(end) => end + 1,
+            None => {
+                out.push_str(after);
+                return out;
+            }
+        };
+        out.push_str(&rewrite_img_tag(&after[..end], base_dir));
+        rest = &after[end..];
+    }
+
+    out.push_str(rest);
+    out
+}
+
+fn rewrite_img_tag(tag: &str, base_dir: Option<&Path>) -> String {
+    let Some(src_index) = tag.find("src=") else {
+        return tag.to_owned();
+    };
+    let value_start = src_index + 4;
+    let bytes = tag.as_bytes();
+    let Some(&quote) = bytes.get(value_start) else {
+        return tag.to_owned();
+    };
+    if quote != b'"' && quote != b'\'' {
+        return tag.to_owned();
+    }
+    let value_begin = value_start + 1;
+    let Some(rel_end) = tag[value_begin..].find(quote as char) else {
+        return tag.to_owned();
+    };
+    let value_end = value_begin + rel_end;
+    let src = &tag[value_begin..value_end];
+
+    match local_image_data_uri(src, base_dir) {
+        Some(uri) => format!("{}{}{}", &tag[..value_begin], uri, &tag[value_end..]),
+        None => tag.to_owned(),
+    }
+}
+
+const MAX_INLINE_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+
+fn local_image_data_uri(src: &str, base_dir: Option<&Path>) -> Option<String> {
+    let value = src.trim();
+    if value.is_empty() || value.starts_with("data:") {
+        return None;
+    }
+
+    let lower = value.to_ascii_lowercase();
+    let path = if lower.starts_with("http://asset.localhost/") {
+        decode_asset_path(&value["http://asset.localhost/".len()..])
+    } else if lower.starts_with("https://asset.localhost/") {
+        decode_asset_path(&value["https://asset.localhost/".len()..])
+    } else if lower.starts_with("asset://localhost/") {
+        decode_asset_path(&value["asset://localhost/".len()..])
+    } else if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || value.starts_with("//")
+    {
+        return None;
+    } else if lower.starts_with("file://") {
+        let mut rest = &value["file://".len()..];
+        if rest
+            .get(..9)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("localhost"))
+            && rest.as_bytes().get(9) == Some(&b'/')
+        {
+            rest = &rest[9..];
+        }
+        let mut decoded = String::from_utf8_lossy(&percent_decode(rest)).into_owned();
+        if decoded.starts_with('/')
+            && decoded.as_bytes().get(2) == Some(&b':')
+            && decoded
+                .as_bytes()
+                .get(1)
+                .is_some_and(u8::is_ascii_alphabetic)
+        {
+            decoded.remove(0);
+        }
+        PathBuf::from(decoded)
+    } else {
+        let (without_query, _) = split_query(value);
+        let decoded = String::from_utf8_lossy(&percent_decode(without_query)).into_owned();
+        let candidate = PathBuf::from(decoded);
+        if candidate.is_absolute() {
+            candidate
+        } else {
+            base_dir?.join(candidate)
+        }
+    };
+
+    let meta = std::fs::metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_INLINE_IMAGE_BYTES {
+        return None;
+    }
+    let data = std::fs::read(&path).ok()?;
+    let mime = mime_for_path(&path);
+    Some(format!("data:{mime};base64,{}", base64_encode(&data)))
+}
+
+fn decode_asset_path(encoded: &str) -> PathBuf {
+    let decoded = String::from_utf8_lossy(&percent_decode(encoded)).into_owned();
+    PathBuf::from(decoded)
+}
+
+fn split_query(value: &str) -> (&str, &str) {
+    let end = value.find(['?', '#']).unwrap_or(value.len());
+    (&value[..end], &value[end..])
+}
+
+fn percent_decode(input: &str) -> Vec<u8> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let (Some(high), Some(low)) =
+                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+            {
+                out.push(high * 16 + low);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    out
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn mime_for_path(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        "tif" | "tiff" => "image/tiff",
+        _ => "application/octet-stream",
+    }
+}
+
+fn base64_encode(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(ALPHABET[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(ALPHABET[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(ALPHABET[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_encoding_matches_standard_padding() {
+        assert_eq!(base64_encode(b"Man"), "TWFu");
+        assert_eq!(base64_encode(b"Ma"), "TWE=");
+        assert_eq!(base64_encode(b"M"), "TQ==");
+        assert_eq!(base64_encode(b""), "");
+    }
+
+    #[test]
+    fn percent_decoding_handles_spaces_and_drive_letters() {
+        assert_eq!(
+            String::from_utf8_lossy(&percent_decode("C%3A%5CUsers%5Cme%5Ca%20b.png")),
+            "C:\\Users\\me\\a b.png"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&percent_decode("100%25.png")),
+            "100%.png"
+        );
+    }
+
+    #[test]
+    fn inlines_relative_images_and_leaves_remote_ones() {
+        let dir = std::env::temp_dir().join(format!(
+            "mdlab_html_test_{}_{}",
+            std::process::id(),
+            now_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let png = b"\x89PNG\r\n\x1a\n-test";
+        std::fs::write(dir.join("picture.png"), png).expect("write png");
+
+        let html = r#"<p><img src="picture.png"><img src="https://example.com/remote.png"></p>"#;
+        let output = inline_local_images(html, Some(&dir));
+
+        assert!(output.contains("data:image/png;base64,"));
+        assert!(output.contains("https://example.com/remote.png"));
+        assert!(output.contains(&format!("data:image/png;base64,{}", base64_encode(png))));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn now_nanos() -> u128 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0)
+    }
 }

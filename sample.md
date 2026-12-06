@@ -104,3 +104,13 @@ flowchart LR
     Preview --> Math[KaTeX / Native TeX]
     Preview --> Diagrams[Mermaid SVG]
 ```
+
+## Images
+
+Relative images resolve against the folder of this document. Absolute Windows paths, `file://` URLs, data URIs, and remote URLs are also supported, and file names containing `%` no longer break rendering.
+
+![MarkdownLab icon](src-tauri/icons/128x128.png "Relative to this sample when opened from the repository")
+
+<img src="src-tauri/icons/32x32.png" alt="Icon sized with a width attribute" width="32">
+
+![Remote image](https://picsum.photos/seed/markdownlab/720/280 "Remote images can be disabled in Settings → Preview")

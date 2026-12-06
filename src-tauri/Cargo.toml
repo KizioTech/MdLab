@@ -1,6 +1,6 @@
 [package]
 name = "markdownlab"
-version = "0.1.0"
+version = "0.2.0"
 description = "MarkdownLab — cross-platform offline-first Markdown editor, reader, and LaTeX workspace"
 authors = ["KizioTech - Josophat Makawa <makawacean6@gmail.com>"]
 license = "MIT"
