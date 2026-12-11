@@ -65,6 +65,149 @@ pub struct TexDetectionState {
     inner: Mutex<Option<TexDetectionResult>>,
 }
 
+/// Queue of file paths supplied by the OS ("Open with", file association double-click, or CLI).
+pub struct LaunchFilesState {
+    inner: Mutex<Vec<String>>,
+}
+
+impl Default for LaunchFilesState {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl LaunchFilesState {
+    pub fn push_all(&self, paths: &[String]) {
+        if paths.is_empty() {
+            return;
+        }
+        if let Ok(mut guard) = self.inner.lock() {
+            for path in paths {
+                if !guard
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(path))
+                {
+                    guard.push(path.clone());
+                }
+            }
+        }
+    }
+
+    pub fn take_all(&self) -> Vec<String> {
+        if let Ok(mut guard) = self.inner.lock() {
+            return std::mem::take(&mut *guard);
+        }
+        Vec::new()
+    }
+}
+
+/// Returns and clears any file paths passed when launching or activating the app.
+#[tauri::command]
+pub fn take_launch_files(launch_state: State<'_, LaunchFilesState>) -> Vec<String> {
+    launch_state.take_all()
+}
+
+/// Extracts existing file paths from process arguments (skipping binary name and CLI flags).
+pub fn extract_launch_files<S: AsRef<std::ffi::OsStr>>(
+    args: &[S],
+    cwd: Option<&Path>,
+) -> Vec<String> {
+    let mut results: Vec<String> = Vec::new();
+    for raw_arg in args.iter().skip(1) {
+        let Some(text) = raw_arg.as_ref().to_str() else {
+            continue;
+        };
+        let trimmed = text.trim();
+        if trimmed.is_empty() || trimmed.starts_with('-') {
+            continue;
+        }
+        // Ignore single-token slash switches like `/P` or `/UPDATE` when they aren't real files.
+        let candidate = if trimmed.to_ascii_lowercase().starts_with("file://") {
+            match decode_file_url(trimmed) {
+                Some(path) => path,
+                None => continue,
+            }
+        } else {
+            let p = PathBuf::from(trimmed);
+            if p.is_absolute() {
+                p
+            } else if let Some(base) = cwd {
+                base.join(p)
+            } else {
+                p
+            }
+        };
+
+        if !candidate.is_file() {
+            continue;
+        }
+
+        let normalized = normalize_launch_path(&candidate);
+        if !results
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(&normalized))
+        {
+            results.push(normalized);
+        }
+    }
+    results
+}
+
+fn decode_file_url(url: &str) -> Option<PathBuf> {
+    let rest = url.get(7..).or_else(|| url.strip_prefix("file://"))?;
+    let mut stripped = rest;
+    if let Some(prefix) = stripped.get(..9) {
+        if prefix.eq_ignore_ascii_case("localhost") && stripped.as_bytes().get(9) == Some(&b'/') {
+            stripped = &stripped[9..];
+        }
+    }
+    let decoded = percent_decode_str(stripped);
+    let mut path_str = decoded;
+    if path_str.starts_with('/')
+        && path_str.as_bytes().get(2) == Some(&b':')
+        && path_str
+            .as_bytes()
+            .get(1)
+            .is_some_and(u8::is_ascii_alphabetic)
+    {
+        path_str.remove(0);
+    }
+    Some(PathBuf::from(path_str))
+}
+
+fn percent_decode_str(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut idx = 0;
+    while idx < bytes.len() {
+        if bytes[idx] == b'%' && idx + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (
+                (bytes[idx + 1] as char).to_digit(16),
+                (bytes[idx + 2] as char).to_digit(16),
+            ) {
+                out.push((h * 16 + l) as u8);
+                idx += 3;
+                continue;
+            }
+        }
+        out.push(bytes[idx]);
+        idx += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn normalize_launch_path(path: &Path) -> String {
+    let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let raw = canonical.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        return stripped.to_owned();
+    }
+    raw
+}
+
 impl Default for TexDetectionState {
     fn default() -> Self {
         Self {
@@ -296,6 +439,34 @@ pub fn open_settings_folder() -> Result<(), AppError> {
     open_in_file_manager(&folder)
 }
 
+/// Opens the OS Default Apps settings page so the user can set MarkdownLab as default for `.md` files.
+#[tauri::command]
+pub fn open_default_apps_settings() -> Result<(), AppError> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg("ms-settings:defaultapps")
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| AppError::Watch(format!("Could not open Default Apps settings: {err}")))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("/System/Library/PreferencePanes/Extensions.prefPane")
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| AppError::Watch(format!("Could not open system settings: {err}")))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Err(AppError::InvalidPath(
+            "Use your desktop environment's File Manager properties or Default Applications settings to set the default Markdown handler."
+                .to_owned(),
+        ))
+    }
+}
+
 fn open_in_file_manager(path: &Path) -> Result<(), AppError> {
     #[cfg(target_os = "windows")]
     let mut command = {
@@ -428,4 +599,51 @@ fn now_millis() -> u128 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_and_dedups_existing_launch_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "mdlab_launch_test_{}_{}",
+            std::process::id(),
+            now_millis()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let note = dir.join("my note.md");
+        std::fs::write(&note, "# Hello\n").expect("write note");
+
+        let url_path = format!(
+            "file://{}/my%20note.md",
+            dir.to_string_lossy()
+                .replace('\\', "/")
+                .trim_start_matches('/')
+        );
+        let url_with_leading = if cfg!(windows) {
+            format!(
+                "file:///{}/my%20note.md",
+                dir.to_string_lossy().replace('\\', "/")
+            )
+        } else {
+            url_path
+        };
+
+        let args = vec![
+            "markdownlab.exe".to_owned(),
+            "--verbose".to_owned(),
+            "my note.md".to_owned(),
+            url_with_leading,
+            "does-not-exist.md".to_owned(),
+            dir.to_string_lossy().into_owned(),
+        ];
+
+        let extracted = extract_launch_files(&args, Some(&dir));
+        assert_eq!(extracted.len(), 1);
+        assert!(extracted[0].ends_with("my note.md"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

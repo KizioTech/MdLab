@@ -370,6 +370,11 @@ class MarkdownLabApp {
           this.preview.showError(`Could not open settings folder: ${String(error)}`);
         });
       },
+      onOpenDefaultApps: () => {
+        void invoke("open_default_apps_settings").catch((error) => {
+          this.preview.showError(String(error));
+        });
+      },
       onOpenExport: () => this.openExportModal(),
     });
 
@@ -438,9 +443,11 @@ class MarkdownLabApp {
 
     await this.setupEventListeners();
 
+    const launchFiles = await invoke<string[]>("take_launch_files").catch(() => []);
+
     if (this.settings.lastProject) {
       const opened = await this.openProjectFolder(this.settings.lastProject, true);
-      if (!opened && this.tabs.length === 0) {
+      if (!opened && this.tabs.length === 0 && launchFiles.length === 0) {
         await this.openSampleTab();
       }
     } else if (this.settings.looseTabs.length > 0) {
@@ -453,20 +460,34 @@ class MarkdownLabApp {
           this.activateTab(match.id);
         }
       }
-      if (this.tabs.length === 0) {
+      if (this.tabs.length === 0 && launchFiles.length === 0) {
         await this.openSampleTab();
       }
-    } else {
+    } else if (launchFiles.length === 0) {
       await this.openSampleTab();
     }
 
-    if (this.settings.layoutPreset === "dashboard") {
+    if (launchFiles.length > 0) {
+      await this.openExternalLaunchFiles(launchFiles);
+    } else if (this.settings.layoutPreset === "dashboard") {
       await this.applyLayoutPreset("dashboard", false);
     } else {
       document.body.dataset.preset = this.settings.layoutPreset;
     }
 
     await this.syncWatches();
+  }
+
+  private async openExternalLaunchFiles(paths: string[]): Promise<void> {
+    if (paths.length === 0) {
+      return;
+    }
+    if (this.settings.layoutPreset === "dashboard") {
+      await this.applyLayoutPreset(this.lastNonDashboardPreset, false);
+    }
+    for (const path of paths) {
+      await this.openFileByPath(path, true);
+    }
   }
 
   private initOsThemeListener(): void {
@@ -938,6 +959,12 @@ class MarkdownLabApp {
     await listen<ProjectTreeChangedEvent>("fs:tree-changed", (event) => {
       if (this.project && normalizePath(this.project.rootPath) === normalizePath(event.payload.rootPath)) {
         void this.refreshActiveProject();
+      }
+    });
+
+    await listen<string[]>("app:open-files", (event) => {
+      if (Array.isArray(event.payload) && event.payload.length > 0) {
+        void this.openExternalLaunchFiles(event.payload);
       }
     });
 

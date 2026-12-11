@@ -56,6 +56,7 @@ export interface SettingsModalCallbacks {
   onRescanTex: () => Promise<TexDetectionResult>;
   onClearTexCache: () => Promise<number>;
   onOpenSettingsFolder: () => void;
+  onOpenDefaultApps: () => void;
   onOpenExport: () => void;
 }
 
@@ -496,6 +497,14 @@ export class SettingsModal {
       "Storage location",
       "Open the folder that contains settings.json.",
       this.openFolderButton,
+    );
+    const defaultAppsButton = dialogButton("Default apps…");
+    defaultAppsButton.addEventListener("click", () => this.callbacks.onOpenDefaultApps());
+    this.addRow(
+      filesRow,
+      "File associations (.md, .markdown, .mdx)",
+      "Set MarkdownLab as the default Markdown viewer in OS Default Apps settings.",
+      defaultAppsButton,
     );
     files.appendChild(filesRow);
 

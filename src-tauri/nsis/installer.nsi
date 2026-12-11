@@ -453,8 +453,21 @@ Section Install
       {{#with (association-description association.description ext) as |description| ~}}
          !insertmacro APP_ASSOCIATE "{{ext}}" "{{or association.name ext}}" "{{description}}" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0" "Open with ${PRODUCTNAME}" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
       {{/with}}
+      WriteRegStr SHCTX "Software\Classes\.{{ext}}\OpenWithProgids" "{{or association.name ext}}" ""
+      WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe\SupportedTypes" ".{{ext}}" ""
+      WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities\FileAssociations" ".{{ext}}" "{{or association.name ext}}"
     {{/each}}
   {{/each}}
+  {{#if file_associations}}
+    WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe" "FriendlyAppName" "${PRODUCTNAME}"
+    WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+    WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe\shell\open" "" "Open with ${PRODUCTNAME}"
+    WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+    WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
+    WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities" "ApplicationDescription" "Offline-first Markdown editor, reader, and LaTeX workspace"
+    WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${MANUPRODUCTKEY}\Capabilities"
+    !insertmacro UPDATEFILEASSOC
+  {{/if}}
 
   ; Register deep links
   {{#each deep_link_protocols as |protocol| ~}}
@@ -607,8 +620,17 @@ Section Uninstall
   {{#each file_associations as |association| ~}}
     {{#each association.ext as |ext| ~}}
       !insertmacro APP_UNASSOCIATE "{{ext}}" "{{or association.name ext}}"
+      DeleteRegValue SHCTX "Software\Classes\.{{ext}}\OpenWithProgids" "{{or association.name ext}}"
     {{/each}}
   {{/each}}
+  {{#if file_associations}}
+    DeleteRegKey SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe"
+    ${If} $UpdateMode <> 1
+      DeleteRegValue SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}"
+      DeleteRegKey SHCTX "${MANUPRODUCTKEY}\Capabilities"
+    ${EndIf}
+    !insertmacro UPDATEFILEASSOC
+  {{/if}}
 
   ; Delete deep links
   {{#each deep_link_protocols as |protocol| ~}}

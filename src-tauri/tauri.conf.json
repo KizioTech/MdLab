@@ -37,6 +37,16 @@
     "shortDescription": "Offline-first Markdown editor, reader, LaTeX math & export workspace",
     "longDescription": "MarkdownLab is a cross-platform desktop Markdown workspace built with Rust, comrak, CodeMirror 6, KaTeX, MathJax 3, native TeX SVG support, Mermaid diagrams, multi-theme layouts, and batch export.",
     "licenseFile": "../LICENSE",
+    "fileAssociations": [
+      {
+        "ext": ["md", "markdown", "mdx", "mdown", "mkd"],
+        "name": "MarkdownLab.Markdown",
+        "description": "Markdown Document",
+        "mimeType": "text/markdown",
+        "role": "Editor",
+        "rank": "Default"
+      }
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
