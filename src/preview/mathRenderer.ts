@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   BuiltinMathEngine,
   MathEngineMode,
+  MathRenderIssue,
   TexDetectionResult,
   TexRenderItem,
   TexRenderOutput,
@@ -16,6 +17,7 @@ export interface MathRenderConfig {
   macros: string;
   preamble: string;
   texDetection: TexDetectionResult | null;
+  segmentLines?: Map<number, number>;
 }
 
 interface MathJaxRuntime {
@@ -47,7 +49,12 @@ async function loadMathJax(): Promise<MathJaxRuntime> {
 
     const adaptor = liteAdaptor();
     RegisterHTMLHandler(adaptor);
-    const tex = new TeX({ packages: AllPackages });
+    const tex = new TeX({
+      packages: AllPackages.filter((p) => p !== "noundefined"),
+      formatError: (_jax: unknown, err: unknown) => {
+        throw err;
+      },
+    });
     const svg = new SVG({ fontCache: "none" });
     const doc = mathjax.document("", { InputJax: tex, OutputJax: svg });
 
@@ -87,13 +94,31 @@ export function parseMacrosForKatex(macrosSource: string): Record<string, string
   return macros;
 }
 
-function renderInlineError(el: HTMLElement, message: string, tex: string): void {
+function lineOfElement(el: HTMLElement, segmentLines?: Map<number, number>): number {
+  const id = Number.parseInt(el.dataset.mathId ?? "", 10);
+  if (Number.isFinite(id) && segmentLines?.has(id)) {
+    return segmentLines.get(id)!;
+  }
+  return 0;
+}
+
+function renderInlineError(
+  el: HTMLElement,
+  message: string,
+  tex: string,
+  line: number,
+  engine: string,
+  issues: MathRenderIssue[],
+): void {
+  const id = Number.parseInt(el.dataset.mathId ?? "0", 10) || 0;
+  const display = el.dataset.mathDisplay === "display";
   el.innerHTML = "";
   const box = document.createElement("span");
   box.className = "math-error-box";
   box.title = tex;
-  box.textContent = `Math error: ${message}`;
+  box.textContent = line > 0 ? `Math error (line ${line}): ${message}` : `Math error: ${message}`;
   el.appendChild(box);
+  issues.push({ id, line, tex, display, engine, message });
 }
 
 function renderWithKatex(
@@ -101,6 +126,8 @@ function renderWithKatex(
   tex: string,
   displayMode: boolean,
   macros: Record<string, string>,
+  line: number,
+  issues: MathRenderIssue[],
 ): void {
   try {
     const html = katex.renderToString(tex, {
@@ -112,7 +139,14 @@ function renderWithKatex(
     });
     el.innerHTML = html;
   } catch (err) {
-    renderInlineError(el, err instanceof Error ? err.message : String(err), tex);
+    renderInlineError(
+      el,
+      err instanceof Error ? err.message : String(err),
+      tex,
+      line,
+      "katex",
+      issues,
+    );
   }
 }
 
@@ -120,6 +154,7 @@ async function renderWithBuiltin(
   elements: HTMLElement[],
   config: MathRenderConfig,
   katexMacros: Record<string, string>,
+  issues: MathRenderIssue[],
 ): Promise<void> {
   if (config.builtinEngine === "mathjax") {
     try {
@@ -127,13 +162,26 @@ async function renderWithBuiltin(
       for (const el of elements) {
         const tex = el.dataset.mathTex ?? "";
         const display = el.dataset.mathDisplay === "display";
+        const line = lineOfElement(el, config.segmentLines);
         try {
           const outHtml = mj.convert(tex, display, config.macros);
+          const errMatch = /data-mjx-error="([^"]+)"/.exec(outHtml);
+          if (errMatch) {
+            renderInlineError(el, errMatch[1], tex, line, "mathjax", issues);
+            continue;
+          }
           el.innerHTML = DOMPurify.sanitize(outHtml, {
             USE_PROFILES: { html: true, svg: true, svgFilters: true },
           });
         } catch (err) {
-          renderInlineError(el, err instanceof Error ? err.message : String(err), tex);
+          renderInlineError(
+            el,
+            err instanceof Error ? err.message : String(err),
+            tex,
+            line,
+            "mathjax",
+            issues,
+          );
         }
       }
       return;
@@ -146,7 +194,8 @@ async function renderWithBuiltin(
   for (const el of elements) {
     const tex = el.dataset.mathTex ?? "";
     const display = el.dataset.mathDisplay === "display";
-    renderWithKatex(el, tex, display, katexMacros);
+    const line = lineOfElement(el, config.segmentLines);
+    renderWithKatex(el, tex, display, katexMacros, line, issues);
   }
 }
 
@@ -158,10 +207,11 @@ export async function renderMathInContainer(
   container: HTMLElement,
   config: MathRenderConfig,
   isStale: () => boolean,
-): Promise<void> {
+): Promise<MathRenderIssue[]> {
+  const issues: MathRenderIssue[] = [];
   const mathEls = Array.from(container.querySelectorAll<HTMLElement>(".mdlab-math"));
   if (mathEls.length === 0) {
-    return;
+    return issues;
   }
 
   const katexMacros = parseMacrosForKatex(config.macros);
@@ -176,12 +226,15 @@ export async function renderMathInContainer(
           el,
           "Native TeX selected, but no TeX engine + dvisvgm was detected.",
           el.dataset.mathTex ?? "",
+          lineOfElement(el, config.segmentLines),
+          "native",
+          issues,
         );
       }
-      return;
+      return issues;
     }
-    await renderWithBuiltin(mathEls, config, katexMacros);
-    return;
+    await renderWithBuiltin(mathEls, config, katexMacros, issues);
+    return issues;
   }
 
   const items: TexRenderItem[] = mathEls.map((el, idx) => ({
@@ -199,21 +252,28 @@ export async function renderMathInContainer(
     });
   } catch (err) {
     if (isStale()) {
-      return;
+      return issues;
     }
     if (config.mode === "auto") {
-      await renderWithBuiltin(mathEls, config, katexMacros);
+      await renderWithBuiltin(mathEls, config, katexMacros, issues);
     } else {
       const msg = err instanceof Error ? err.message : String(err);
       for (const el of mathEls) {
-        renderInlineError(el, msg, el.dataset.mathTex ?? "");
+        renderInlineError(
+          el,
+          msg,
+          el.dataset.mathTex ?? "",
+          lineOfElement(el, config.segmentLines),
+          "native",
+          issues,
+        );
       }
     }
-    return;
+    return issues;
   }
 
   if (isStale()) {
-    return;
+    return issues;
   }
 
   const byId = new Map<string, TexRenderOutput>();
@@ -241,11 +301,15 @@ export async function renderMathInContainer(
         el,
         out?.error ?? "Native TeX rendering failed.",
         el.dataset.mathTex ?? "",
+        lineOfElement(el, config.segmentLines),
+        "native",
+        issues,
       );
     }
   });
 
   if (fallbackEls.length > 0 && !isStale()) {
-    await renderWithBuiltin(fallbackEls, config, katexMacros);
+    await renderWithBuiltin(fallbackEls, config, katexMacros, issues);
   }
+  return issues;
 }

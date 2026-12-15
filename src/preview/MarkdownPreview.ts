@@ -207,7 +207,7 @@ export class MarkdownPreview {
     this.decorateTables();
     highlightCodeBlocks(this.article);
 
-    await Promise.all([
+    const [mathIssues] = await Promise.all([
       renderMathInContainer(this.article, mathConfig, () => seq !== this.renderSeq),
       renderMermaidDiagrams(this.article, () => seq !== this.renderSeq),
     ]);
@@ -216,6 +216,14 @@ export class MarkdownPreview {
       this.cachedAnchors = null;
       if (preserveScroll) {
         this.container.scrollTop = previousScrollTop;
+      }
+      if (mathIssues.length > 0) {
+        const mathWarnings = mathIssues.map((issue) =>
+          issue.line > 0
+            ? `Line ${issue.line}: ${issue.engine} math error: ${issue.message}`
+            : `${issue.engine} math error: ${issue.message}`,
+        );
+        this.appendWarnings(mathWarnings);
       }
     }
   }
@@ -746,6 +754,14 @@ export class MarkdownPreview {
     }
     this.warningsBanner.append(title, list);
     this.warningsBanner.classList.remove("hidden");
+  }
+
+  private appendWarnings(messages: string[]): void {
+    const existingList = this.warningsBanner.querySelector<HTMLUListElement>(".preview-warnings-list");
+    const existing = existingList
+      ? Array.from(existingList.querySelectorAll("li")).map((li) => li.textContent ?? "")
+      : [];
+    this.setWarnings([...existing, ...messages]);
   }
 
   showError(message: string): void {

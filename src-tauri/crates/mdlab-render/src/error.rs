@@ -19,6 +19,9 @@ pub enum RenderError {
     #[error("finished math HTML was requested, but no math engine is configured")]
     MathEngineUnavailable,
 
+    #[error("math engine failed: {0}")]
+    MathEngineFailed(String),
+
     #[error("{}", format_raw_html_rejection(.file.as_deref(), *.line, .snippet))]
     RawHtmlRejected {
         file: Option<String>,

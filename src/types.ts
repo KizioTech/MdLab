@@ -29,6 +29,16 @@ export interface MathSegment {
   id: number;
   tex: string;
   display: boolean;
+  line: number;
+}
+
+export interface MathRenderIssue {
+  id: number;
+  line: number;
+  tex: string;
+  display: boolean;
+  engine: string;
+  message: string;
 }
 
 export interface TocItem {
@@ -57,6 +67,7 @@ export interface RenderResult {
   frontMatter: FrontMatterEntry[];
   structuredIssues: StructuredBlockIssue[];
   rawHtmlWarnings: RawHtmlWarning[];
+  mathIssues: MathRenderIssue[];
   wordCount: number;
   charCount: number;
   lineCount: number;

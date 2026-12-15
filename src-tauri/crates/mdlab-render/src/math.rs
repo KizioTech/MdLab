@@ -7,6 +7,7 @@ pub struct MathSegment {
     pub id: usize,
     pub tex: String,
     pub display: bool,
+    pub line: usize,
 }
 
 /// Result of extracting math expressions before Markdown parsing.
@@ -49,6 +50,7 @@ pub fn extract_math_segments_with_offset(source: &str, start_id: usize) -> Extra
     let mut fence_char: u8 = 0;
     let mut fence_len: usize = 0;
     let mut inline_code_ticks: usize = 0;
+    let mut line: usize = 1;
 
     while i < len {
         let at_line_start = i == 0 || bytes[i - 1] == b'\n';
@@ -85,7 +87,9 @@ pub fn extract_math_segments_with_offset(source: &str, start_id: usize) -> Extra
                         }
                     }
                     let line_end = find_line_end(bytes, i);
-                    out.push_str(&source[i..line_end]);
+                    let slice = &source[i..line_end];
+                    line += count_newlines(slice);
+                    out.push_str(slice);
                     i = line_end;
                     continue;
                 }
@@ -94,7 +98,9 @@ pub fn extract_math_segments_with_offset(source: &str, start_id: usize) -> Extra
 
         if in_fence {
             let line_end = find_line_end(bytes, i);
-            out.push_str(&source[i..line_end]);
+            let slice = &source[i..line_end];
+            line += count_newlines(slice);
+            out.push_str(slice);
             i = line_end;
             continue;
         }
@@ -117,6 +123,9 @@ pub fn extract_math_segments_with_offset(source: &str, start_id: usize) -> Extra
 
         if inline_code_ticks > 0 {
             let ch = source[i..].chars().next().unwrap_or(' ');
+            if ch == '\n' {
+                line += 1;
+            }
             out.push(ch);
             i += ch.len_utf8();
             continue;
@@ -135,8 +144,9 @@ pub fn extract_math_segments_with_offset(source: &str, start_id: usize) -> Extra
                 if let Some((end_idx, inner)) = find_closing_delim(source, i + 2, "\\]") {
                     let trimmed = inner.trim();
                     if !trimmed.is_empty() {
-                        let id = push_segment(&mut segments, start_id, trimmed, true);
+                        let id = push_segment(&mut segments, start_id, trimmed, true, line);
                         push_placeholder(&mut out, id);
+                        line += count_newlines(&source[i..end_idx]);
                         i = end_idx;
                         continue;
                     }
@@ -147,8 +157,9 @@ pub fn extract_math_segments_with_offset(source: &str, start_id: usize) -> Extra
                 if let Some((end_idx, inner)) = find_closing_inline_delim(source, i + 2, "\\)") {
                     let trimmed = inner.trim();
                     if !trimmed.is_empty() {
-                        let id = push_segment(&mut segments, start_id, trimmed, false);
+                        let id = push_segment(&mut segments, start_id, trimmed, false, line);
                         push_placeholder(&mut out, id);
+                        line += count_newlines(&source[i..end_idx]);
                         i = end_idx;
                         continue;
                     }
@@ -161,8 +172,9 @@ pub fn extract_math_segments_with_offset(source: &str, start_id: usize) -> Extra
             if let Some((end_idx, inner)) = find_closing_dollars_display(source, i + 2) {
                 let trimmed = inner.trim();
                 if !trimmed.is_empty() {
-                    let id = push_segment(&mut segments, start_id, trimmed, true);
+                    let id = push_segment(&mut segments, start_id, trimmed, true, line);
                     push_placeholder(&mut out, id);
+                    line += count_newlines(&source[i..end_idx]);
                     i = end_idx;
                     continue;
                 }
@@ -172,14 +184,18 @@ pub fn extract_math_segments_with_offset(source: &str, start_id: usize) -> Extra
         // $ ... $ inline math (Pandoc-style rules to avoid false positives on currency like $5 and $10)
         if bytes[i] == b'$' {
             if let Some((end_idx, inner)) = find_closing_inline_dollar(source, i + 1) {
-                let id = push_segment(&mut segments, start_id, inner, false);
+                let id = push_segment(&mut segments, start_id, inner, false, line);
                 push_placeholder(&mut out, id);
+                line += count_newlines(&source[i..end_idx]);
                 i = end_idx;
                 continue;
             }
         }
 
         let ch = source[i..].chars().next().unwrap_or(' ');
+        if ch == '\n' {
+            line += 1;
+        }
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -259,17 +275,23 @@ pub fn restore_math_placeholders(html: &str, segments: &[MathSegment]) -> String
     result
 }
 
+fn count_newlines(slice: &str) -> usize {
+    slice.bytes().filter(|&b| b == b'\n').count()
+}
+
 fn push_segment(
     segments: &mut Vec<MathSegment>,
     start_id: usize,
     tex: &str,
     display: bool,
+    line: usize,
 ) -> usize {
     let id = start_id + segments.len();
     segments.push(MathSegment {
         id,
         tex: tex.to_owned(),
         display,
+        line,
     });
     id
 }

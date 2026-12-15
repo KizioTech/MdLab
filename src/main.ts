@@ -1455,6 +1455,7 @@ class MarkdownLabApp {
       this.tocSidebar.setItems(result.toc);
       this.preview.setWarnings(result.rawHtmlWarnings.map((w) => w.message));
       const mathCfg = this.getMathRenderConfig();
+      mathCfg.segmentLines = new Map(result.mathSegments.map((s) => [s.id, s.line]));
       const baseDir = this.getActiveBaseDir();
       const projectRoot = this.project?.rootPath ?? null;
       if (restoreScrollTop !== undefined) {

@@ -2,6 +2,7 @@ pub mod callouts;
 mod error;
 pub mod frontmatter;
 pub mod math;
+pub mod math_engine;
 mod normalize;
 pub mod raw_html;
 pub mod structured;
@@ -14,6 +15,10 @@ use crate::callouts::{format_html_with_custom_nodes, prepare_callouts_in_ast};
 pub use crate::callouts::{default_callouts, CalloutDefinition};
 use crate::frontmatter::{parse_yaml_front_matter, render_front_matter_card, FrontMatterEntry};
 use crate::math::{extract_math_segments, restore_math_placeholders, MathSegment};
+use crate::math_engine::restore_math_html;
+pub use crate::math_engine::{
+    MathEngineConfig, MathEngineOutput, MathHtmlEngine, MathRenderIssue,
+};
 use crate::normalize::normalize_pre_attributes;
 use crate::raw_html::{find_raw_html_hits, to_warnings};
 pub use crate::raw_html::{sanitize_html, RawHtmlPolicy, RawHtmlWarning};
@@ -42,6 +47,7 @@ pub struct RenderResult {
     pub front_matter: Vec<FrontMatterEntry>,
     pub structured_issues: Vec<StructuredBlockIssue>,
     pub raw_html_warnings: Vec<RawHtmlWarning>,
+    pub math_issues: Vec<MathRenderIssue>,
     pub word_count: usize,
     pub char_count: usize,
     pub line_count: usize,
@@ -80,6 +86,8 @@ pub struct RenderOptions {
     pub sanitize_raw_html: bool,
     /// Optional source file path included in raw HTML rejection/warning diagnostics.
     pub source_path: Option<String>,
+    /// Optional math HTML engine used when `math_output == MathOutputMode::Html`.
+    pub math_engine: Option<MathEngineConfig>,
 }
 
 impl Default for RenderOptions {
@@ -93,6 +101,7 @@ impl Default for RenderOptions {
             raw_html_policy: RawHtmlPolicy::Allow,
             sanitize_raw_html: false,
             source_path: None,
+            math_engine: None,
         }
     }
 }
@@ -102,7 +111,7 @@ impl RenderOptions {
     ///
     /// Raw HTML is escaped, source-position attributes are omitted, and math is
     /// rendered to finished HTML. Callers still need to wire up the math engine
-    /// used by their build pipeline.
+    /// used by their build pipeline or set `math_engine`.
     pub fn publishing() -> Self {
         Self {
             allow_raw_html: false,
@@ -113,6 +122,7 @@ impl RenderOptions {
             raw_html_policy: RawHtmlPolicy::Allow,
             sanitize_raw_html: true,
             source_path: None,
+            math_engine: None,
         }
     }
 }
@@ -146,6 +156,23 @@ pub fn render_markdown(source: &str) -> Result<RenderResult, RenderError> {
 pub fn render_markdown_with_options(
     source: &str,
     options: &RenderOptions,
+) -> Result<RenderResult, RenderError> {
+    render_markdown_internal(source, options, None)
+}
+
+/// Renders Markdown using an explicit [`MathHtmlEngine`] when `options.math_output == MathOutputMode::Html`.
+pub fn render_markdown_with_math_engine(
+    source: &str,
+    options: &RenderOptions,
+    engine: &dyn MathHtmlEngine,
+) -> Result<RenderResult, RenderError> {
+    render_markdown_internal(source, options, Some(engine))
+}
+
+fn render_markdown_internal(
+    source: &str,
+    options: &RenderOptions,
+    explicit_engine: Option<&dyn MathHtmlEngine>,
 ) -> Result<RenderResult, RenderError> {
     let extracted = extract_math_segments(source);
     let mut math_segments = extracted.segments;
@@ -190,7 +217,11 @@ pub fn render_markdown_with_options(
         &mut structured_issues,
     )?;
 
-    if options.math_output == MathOutputMode::Html && !math_segments.is_empty() {
+    if options.math_output == MathOutputMode::Html
+        && !math_segments.is_empty()
+        && explicit_engine.is_none()
+        && options.math_engine.is_none()
+    {
         return Err(RenderError::MathEngineUnavailable);
     }
 
@@ -209,7 +240,25 @@ pub fn render_markdown_with_options(
         raw_html
     };
 
-    let with_math = restore_math_placeholders(&raw_html, &math_segments);
+    let (with_math, math_issues) = match options.math_output {
+        MathOutputMode::Placeholder => (
+            restore_math_placeholders(&raw_html, &math_segments),
+            Vec::new(),
+        ),
+        MathOutputMode::Html => {
+            if math_segments.is_empty() {
+                (raw_html, Vec::new())
+            } else if let Some(engine) = explicit_engine {
+                let outputs = engine.render_batch(&math_segments)?;
+                restore_math_html(&raw_html, &math_segments, &outputs, engine.name())
+            } else if let Some(ref cfg) = options.math_engine {
+                let (name, outputs) = cfg.render_batch(&math_segments)?;
+                restore_math_html(&raw_html, &math_segments, &outputs, name)
+            } else {
+                return Err(RenderError::MathEngineUnavailable);
+            }
+        }
+    };
     let fm_card = render_front_matter_card(&front_matter);
     let html = if fm_card.is_empty() {
         with_math
@@ -232,6 +281,7 @@ pub fn render_markdown_with_options(
         front_matter,
         structured_issues,
         raw_html_warnings,
+        math_issues,
         word_count,
         char_count,
         line_count,
@@ -614,5 +664,89 @@ front: Missing back field
         let clean_res =
             render_markdown_with_options(clean_md, &reject_opts).expect("clean md passes reject");
         assert!(clean_res.html.contains("data-math-tex=\"a + b\""));
+    }
+
+    #[test]
+    fn finished_math_html_mode_renders_via_katex_and_mathjax_and_reports_line_numbers() {
+        let md = "# Equations\n\nValid inline $x^2 + 1$.\n\nBad expression $\\definitelyNotACommand$.\n\n$$\n\\frac{a}{b}\n$$\n";
+
+        let katex_opts = RenderOptions {
+            math_output: MathOutputMode::Html,
+            math_engine: Some(MathEngineConfig::katex_node()),
+            ..RenderOptions::publishing()
+        };
+        let katex_res =
+            render_markdown_with_options(md, &katex_opts).expect("katex HTML render succeeds");
+        assert!(katex_res.html.contains("class=\"katex\""));
+        assert!(!katex_res.html.contains("data-math-tex="));
+        assert_eq!(katex_res.math_issues.len(), 1);
+        assert_eq!(katex_res.math_issues[0].line, 5);
+        assert_eq!(katex_res.math_issues[0].engine, "katex");
+        assert!(katex_res.html.contains("Math error (line 5):"));
+
+        let mathjax_opts = RenderOptions {
+            math_output: MathOutputMode::Html,
+            math_engine: Some(MathEngineConfig::mathjax_node()),
+            ..RenderOptions::publishing()
+        };
+        let mathjax_res = render_markdown_with_options(md, &mathjax_opts)
+            .expect("mathjax HTML render succeeds");
+        assert!(mathjax_res.html.contains("<svg"));
+        assert_eq!(mathjax_res.math_issues.len(), 1);
+        assert_eq!(mathjax_res.math_issues[0].line, 5);
+        assert_eq!(mathjax_res.math_issues[0].engine, "mathjax");
+    }
+
+    #[test]
+    fn custom_in_process_math_engine_works_for_both_modes() {
+        struct StubEngine;
+        impl MathHtmlEngine for StubEngine {
+            fn name(&self) -> &str {
+                "stub"
+            }
+            fn render_batch(
+                &self,
+                segments: &[MathSegment],
+            ) -> Result<Vec<MathEngineOutput>, RenderError> {
+                Ok(segments
+                    .iter()
+                    .map(|s| {
+                        if s.tex.contains("bad") {
+                            MathEngineOutput {
+                                id: s.id,
+                                html: None,
+                                error: Some("unsupported macro".to_owned()),
+                            }
+                        } else {
+                            MathEngineOutput {
+                                id: s.id,
+                                html: Some(format!("<math>{}</math>", s.tex)),
+                                error: None,
+                            }
+                        }
+                    })
+                    .collect())
+            }
+        }
+
+        let md = "Line 1 $ok$\n\nLine 3 $bad$\n";
+        let placeholder_res = render_markdown(md).expect("placeholder mode");
+        assert!(placeholder_res.html.contains("data-math-tex=\"ok\""));
+        assert_eq!(placeholder_res.math_segments[0].line, 1);
+        assert_eq!(placeholder_res.math_segments[1].line, 3);
+
+        let html_res = render_markdown_with_math_engine(
+            md,
+            &RenderOptions {
+                math_output: MathOutputMode::Html,
+                ..RenderOptions::default()
+            },
+            &StubEngine,
+        )
+        .expect("stub engine mode");
+        assert!(html_res.html.contains("<math>ok</math>"));
+        assert_eq!(html_res.math_issues.len(), 1);
+        assert_eq!(html_res.math_issues[0].line, 3);
+        assert!(html_res.html.contains("Math error (line 3): unsupported macro"));
     }
 }

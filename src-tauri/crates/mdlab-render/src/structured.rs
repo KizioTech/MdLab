@@ -209,8 +209,9 @@ fn render_structured_block(
     }
 
     let value = parsed_value.unwrap_or_else(|| Value::Object(Map::new()));
-    if lang == "quiz" || (value.get("question").is_some() && value.get("type").is_some()) {
-        render_quiz_block(&value, sourcepos_attr, comrak_options, math_segments)
+    let seg_start = math_segments.len();
+    let rendered = if lang == "quiz" || (value.get("question").is_some() && value.get("type").is_some()) {
+        render_quiz_block(&value, sourcepos_attr, comrak_options, math_segments)?
     } else {
         render_generic_structured_block(
             lang,
@@ -218,8 +219,12 @@ fn render_structured_block(
             sourcepos_attr,
             comrak_options,
             math_segments,
-        )
+        )?
+    };
+    for seg in &mut math_segments[seg_start..] {
+        seg.line = line.max(1);
     }
+    Ok(rendered)
 }
 
 fn collect_schema_errors(validator: &jsonschema::Validator, value: &Value) -> Vec<String> {
