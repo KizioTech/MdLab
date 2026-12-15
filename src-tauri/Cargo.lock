@@ -2411,6 +2411,7 @@ version = "0.2.0"
 dependencies = [
  "comrak",
  "dirs 6.0.0",
+ "mdlab-content",
  "mdlab-render",
  "notify",
  "serde",
@@ -2440,9 +2441,12 @@ dependencies = [
 name = "mdlab-content"
 version = "0.2.0"
 dependencies = [
+ "comrak",
  "jsonschema",
+ "mdlab-render",
  "serde",
  "serde_json",
+ "walkdir",
  "yaml_serde",
 ]
 

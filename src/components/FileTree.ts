@@ -1,11 +1,12 @@
-import type { ProjectTree, TreeNode } from "../types";
+import type { ProjectTree, TreeNode, WorkspaceValidationReport } from "../types";
 
 export interface FileTreeCallbacks {
   onOpenFolder: () => void;
   onOpenProjectPath: (path: string) => void;
-  onOpenFile: (path: string) => void;
+  onOpenFile: (path: string, line?: number) => void;
   onCreateFileInProject: (relativeName: string) => void;
   onRefreshProject: () => void;
+  onValidateProject: () => void;
 }
 
 /**
@@ -17,12 +18,15 @@ export class FileTree {
   private readonly headerTitleEl: HTMLElement;
   private readonly countBadgeEl: HTMLElement;
   private readonly newFileBtn: HTMLButtonElement;
+  private readonly validateBtn: HTMLButtonElement;
   private readonly refreshBtn: HTMLButtonElement;
   private readonly bodyEl: HTMLElement;
+  private readonly validationEl: HTMLElement;
 
   private project: ProjectTree | null = null;
   private recentProjects: string[] = [];
   private activeFilePath: string | null = null;
+  private validationReport: WorkspaceValidationReport | null = null;
   private readonly expandedDirs = new Set<string>();
 
   constructor(callbacks: FileTreeCallbacks) {
@@ -60,6 +64,14 @@ export class FileTree {
     this.newFileBtn.disabled = true;
     this.newFileBtn.addEventListener("click", () => this.promptNewFile());
 
+    this.validateBtn = document.createElement("button");
+    this.validateBtn.type = "button";
+    this.validateBtn.className = "icon-btn";
+    this.validateBtn.textContent = "✓";
+    this.validateBtn.title = "Validate project documents";
+    this.validateBtn.disabled = true;
+    this.validateBtn.addEventListener("click", () => this.callbacks.onValidateProject());
+
     this.refreshBtn = document.createElement("button");
     this.refreshBtn.type = "button";
     this.refreshBtn.className = "icon-btn";
@@ -76,6 +88,7 @@ export class FileTree {
     openFolderBtn.addEventListener("click", () => this.callbacks.onOpenFolder());
 
     actions.appendChild(this.newFileBtn);
+    actions.appendChild(this.validateBtn);
     actions.appendChild(this.refreshBtn);
     actions.appendChild(openFolderBtn);
 
@@ -85,8 +98,12 @@ export class FileTree {
     this.bodyEl = document.createElement("div");
     this.bodyEl.className = "sidebar-body";
 
+    this.validationEl = document.createElement("div");
+    this.validationEl.className = "sidebar-validation-panel hidden";
+
     this.element.appendChild(header);
     this.element.appendChild(this.bodyEl);
+    this.element.appendChild(this.validationEl);
 
     this.render();
   }
@@ -97,8 +114,15 @@ export class FileTree {
     this.recentProjects = recentProjects;
     if (isNewRoot) {
       this.expandedDirs.clear();
+      this.validationReport = null;
+      this.renderValidationPanel();
     }
     this.render();
+  }
+
+  setValidationReport(report: WorkspaceValidationReport | null): void {
+    this.validationReport = report;
+    this.renderValidationPanel();
   }
 
   setActiveFile(path: string | null): void {
@@ -171,6 +195,7 @@ export class FileTree {
       this.headerTitleEl.textContent = "Workspace";
       this.countBadgeEl.hidden = true;
       this.newFileBtn.disabled = true;
+      this.validateBtn.disabled = true;
       this.refreshBtn.disabled = true;
 
       const empty = document.createElement("div");
@@ -217,6 +242,7 @@ export class FileTree {
     this.countBadgeEl.textContent = `${this.project.files.length}`;
     this.countBadgeEl.hidden = false;
     this.newFileBtn.disabled = false;
+    this.validateBtn.disabled = false;
     this.refreshBtn.disabled = false;
 
     if (this.project.tree.length === 0) {
@@ -295,5 +321,59 @@ export class FileTree {
 
       container.appendChild(li);
     }
+  }
+
+  private renderValidationPanel(): void {
+    this.validationEl.innerHTML = "";
+    if (!this.validationReport || !this.project) {
+      this.validationEl.classList.add("hidden");
+      return;
+    }
+
+    const report = this.validationReport;
+    const header = document.createElement("div");
+    header.className = "sidebar-validation-header";
+    const summary = document.createElement("span");
+    summary.className = report.errorCount > 0 ? "val-summary-err" : "val-summary-ok";
+    summary.textContent =
+      report.issues.length === 0
+        ? `✓ ${report.filesChecked} file(s) valid`
+        : `${report.errorCount} error(s), ${report.warningCount} warning(s)`;
+
+    const dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "icon-btn";
+    dismiss.textContent = "×";
+    dismiss.title = "Hide validation results";
+    dismiss.addEventListener("click", () => {
+      this.validationReport = null;
+      this.renderValidationPanel();
+    });
+
+    header.append(summary, dismiss);
+    this.validationEl.appendChild(header);
+
+    if (report.issues.length > 0) {
+      const list = document.createElement("div");
+      list.className = "sidebar-validation-list";
+      for (const issue of report.issues) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `sidebar-validation-item val-${issue.severity}`;
+        const loc = issue.line ? `${issue.file}:${issue.line}` : issue.file;
+        btn.textContent = `${loc} — ${issue.message}`;
+        btn.title = `${issue.severity.toUpperCase()} (${issue.kind}): ${issue.message}`;
+        btn.addEventListener("click", () => {
+          const match = this.project?.files.find((f) => f.relativePath === issue.file);
+          if (match) {
+            this.callbacks.onOpenFile(match.path, issue.line ?? undefined);
+          }
+        });
+        list.appendChild(btn);
+      }
+      this.validationEl.appendChild(list);
+    }
+
+    this.validationEl.classList.remove("hidden");
   }
 }

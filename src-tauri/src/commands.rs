@@ -18,6 +18,7 @@ use crate::fs::{create_new_file, read_file_content, write_file_atomic, FileData}
 use crate::render::{self, RenderResult};
 use crate::tex::detect::{detect_tex_installation, TexDetectionResult};
 use crate::tex::render::{render_tex_batch, TexCacheState, TexRenderItem, TexRenderOutput};
+use mdlab_content::{validate_workspace, WorkspaceValidationOptions, WorkspaceValidationReport};
 
 const BUNDLED_SAMPLE_MD: &str = include_str!("../../sample.md");
 const BUNDLED_CHANGELOG_MD: &str = include_str!("../../CHANGELOG.md");
@@ -309,6 +310,33 @@ pub async fn scan_project(root_path: String) -> Result<ProjectTree, AppError> {
     tokio::task::spawn_blocking(move || scan_project_folder(&root_path))
         .await
         .map_err(|err| AppError::TaskJoin(err.to_string()))?
+}
+
+/// Validates all Markdown files in a project folder across files (IDs, schemas, images, links, quizzes).
+#[tauri::command]
+pub async fn validate_project(
+    root_path: String,
+    raw_html_policy: Option<String>,
+) -> Result<WorkspaceValidationReport, AppError> {
+    tokio::task::spawn_blocking(move || {
+        let policy = match raw_html_policy
+            .as_deref()
+            .unwrap_or("allow")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "warn" => render::RawHtmlPolicy::Warn,
+            "reject" => render::RawHtmlPolicy::Reject,
+            _ => render::RawHtmlPolicy::Allow,
+        };
+        let opts = WorkspaceValidationOptions {
+            raw_html_policy: policy,
+            ..WorkspaceValidationOptions::default()
+        };
+        validate_workspace(Path::new(&root_path), &opts).map_err(AppError::from)
+    })
+    .await
+    .map_err(|err| AppError::TaskJoin(err.to_string()))?
 }
 
 /// Builds project dashboard cards (title, modified timestamp, word count, excerpt) off-thread.

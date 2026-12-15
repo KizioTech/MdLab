@@ -40,6 +40,7 @@ import type {
   ThemeId,
   TocItem,
   ViewMode,
+  WorkspaceValidationReport,
 } from "./types";
 
 const DEBOUNCE_RENDER_MS = 150;
@@ -184,9 +185,10 @@ class MarkdownLabApp {
     this.fileTree = new FileTree({
       onOpenFolder: () => void this.openFolderDialog(),
       onOpenProjectPath: (path) => void this.openProjectFolder(path, true),
-      onOpenFile: (path) => void this.openFileByPath(path),
+      onOpenFile: (path, line) => void this.openFileAndScroll(path, line),
       onCreateFileInProject: (rel) => void this.createFileInProject(rel),
       onRefreshProject: () => void this.refreshActiveProject(),
+      onValidateProject: () => void this.validateActiveProject(),
     });
 
     this.sidebarDivider = document.createElement("div");
@@ -1259,6 +1261,29 @@ class MarkdownLabApp {
     } catch (err) {
       this.preview.showError(`Could not open project folder: ${String(err)}`);
       return false;
+    }
+  }
+
+  private async openFileAndScroll(path: string, line?: number): Promise<void> {
+    const opened = await this.openFileByPath(path, true);
+    if (opened && line && line > 0) {
+      this.editor.scrollToLine(line);
+      this.preview.scrollToSourceLine(line);
+    }
+  }
+
+  private async validateActiveProject(): Promise<void> {
+    if (!this.project) {
+      return;
+    }
+    try {
+      const report = await invoke<WorkspaceValidationReport>("validate_project", {
+        rootPath: this.project.rootPath,
+        rawHtmlPolicy: this.settings.rawHtmlPolicy,
+      });
+      this.fileTree.setValidationReport(report);
+    } catch (err) {
+      this.preview.showError(`Workspace validation failed: ${String(err)}`);
     }
   }
 

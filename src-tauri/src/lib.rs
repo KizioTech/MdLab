@@ -55,6 +55,7 @@ pub fn run() {
             commands::take_launch_files,
             commands::open_default_apps_settings,
             commands::scan_project,
+            commands::validate_project,
             commands::get_project_dashboard,
             commands::update_watches,
             commands::get_settings,

@@ -162,19 +162,28 @@ pub fn extract_front_matter(source: &str) -> Option<&str> {
 pub fn parse_front_matter(source: &str) -> Result<FrontMatter, FrontMatterError> {
     let yaml = extract_front_matter(source).ok_or(FrontMatterError::Missing)?;
     let value = parse_yaml(yaml).map_err(FrontMatterError::Yaml)?;
-    let issues = schema_issues(&value);
+    let issues = schema_issues(&value, None);
     if !issues.is_empty() {
         return Err(FrontMatterError::Invalid(issues));
     }
     serde_json::from_value(value).map_err(FrontMatterError::Typed)
 }
 
-/// Validates a document's front matter.
+/// Validates a document's front matter against the bundled schema.
 ///
 /// Schema, id/subject/topic, and self-reference checks are always local.
 /// Cross-file `related` targets are only checked when `library_ids` is
 /// supplied, because the workspace has to collect every document's id first.
 pub fn validate_front_matter(source: &str, library_ids: Option<&HashSet<String>>) -> Vec<Issue> {
+    validate_front_matter_with_schema(source, library_ids, None)
+}
+
+/// Validates a document's front matter against an optional project-supplied JSON Schema.
+pub fn validate_front_matter_with_schema(
+    source: &str,
+    library_ids: Option<&HashSet<String>>,
+    schema_json: Option<&str>,
+) -> Vec<Issue> {
     let Some(yaml) = extract_front_matter(source) else {
         return vec![Issue::new(
             IssueKind::MissingFrontMatter,
@@ -194,7 +203,7 @@ pub fn validate_front_matter(source: &str, library_ids: Option<&HashSet<String>>
         }
     };
 
-    let mut issues = schema_issues(&value);
+    let mut issues = schema_issues(&value, schema_json);
 
     if let Some(id) = value.get("id").and_then(Value::as_str) {
         let parts: Vec<&str> = id.split('.').collect();
@@ -240,6 +249,12 @@ pub fn validate_front_matter(source: &str, library_ids: Option<&HashSet<String>>
     issues
 }
 
+pub(crate) fn extract_front_matter_id(source: &str) -> Option<String> {
+    let yaml = extract_front_matter(source)?;
+    let value = parse_yaml(yaml).ok()?;
+    value.get("id").and_then(Value::as_str).map(ToOwned::to_owned)
+}
+
 fn parse_yaml(raw: &str) -> Result<Value, yaml_serde::Error> {
     let value: Value = yaml_serde::from_str(raw)?;
     Ok(if value.is_null() {
@@ -249,8 +264,36 @@ fn parse_yaml(raw: &str) -> Result<Value, yaml_serde::Error> {
     })
 }
 
-fn schema_issues(value: &Value) -> Vec<Issue> {
-    front_matter_validator()
+fn schema_issues(value: &Value, custom_schema_json: Option<&str>) -> Vec<Issue> {
+    if let Some(raw_schema) = custom_schema_json {
+        let schema: Value = match serde_json::from_str(raw_schema) {
+            Ok(s) => s,
+            Err(err) => {
+                return vec![Issue::new(
+                    IssueKind::Schema,
+                    "(schema)",
+                    format!("invalid front matter schema JSON: {err}"),
+                )];
+            }
+        };
+        let validator = match jsonschema::draft202012::new(&schema) {
+            Ok(v) => v,
+            Err(err) => {
+                return vec![Issue::new(
+                    IssueKind::Schema,
+                    "(schema)",
+                    format!("invalid front matter schema: {err}"),
+                )];
+            }
+        };
+        return map_validator_errors(&validator, value);
+    }
+
+    map_validator_errors(front_matter_validator(), value)
+}
+
+fn map_validator_errors(validator: &jsonschema::Validator, value: &Value) -> Vec<Issue> {
+    validator
         .iter_errors(value)
         .map(|error| {
             let path = error.instance_path().to_string();

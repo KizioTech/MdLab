@@ -114,6 +114,24 @@ export interface DashboardCard {
   sizeBytes: number;
 }
 
+export type IssueSeverity = "error" | "warning";
+
+export interface WorkspaceIssue {
+  file: string;
+  line: number | null;
+  severity: IssueSeverity;
+  kind: string;
+  message: string;
+}
+
+export interface WorkspaceValidationReport {
+  root: string;
+  filesChecked: number;
+  errorCount: number;
+  warningCount: number;
+  issues: WorkspaceIssue[];
+}
+
 export interface ProjectSession {
   openTabs: string[];
   activeTab: string | null;

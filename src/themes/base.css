@@ -611,6 +611,63 @@ body,
   text-overflow: ellipsis;
 }
 
+.sidebar-validation-panel {
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--surface);
+  max-height: 220px;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-validation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.val-summary-ok {
+  color: var(--success);
+}
+
+.val-summary-err {
+  color: var(--danger);
+}
+
+.sidebar-validation-list {
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-validation-item {
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-size: 11.5px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.sidebar-validation-item:hover {
+  background-color: var(--surface-hover);
+}
+
+.sidebar-validation-item.val-error {
+  border-left: 3px solid var(--danger);
+}
+
+.sidebar-validation-item.val-warning {
+  border-left: 3px solid var(--warning);
+}
+
 .sidebar-divider {
   width: 4px;
   flex-shrink: 0;
