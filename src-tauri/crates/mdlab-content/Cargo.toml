@@ -1,0 +1,16 @@
+[package]
+name = "mdlab-content"
+version = "0.2.0"
+description = "Structured Markdown front matter parsing and validation for MarkdownLab"
+authors = ["KizioTech - Josophat Makawa <makawacean6@gmail.com>"]
+license = "MIT"
+edition = "2021"
+
+[dependencies]
+jsonschema = { version = "0.66", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+yaml_serde = "0.10"
+
+[lints.clippy]
+unwrap_used = "deny"

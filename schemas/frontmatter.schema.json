@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JMC Academics front matter (DRAFT v0.2)",
+  "description": "Metadata block at the top of every content Markdown file. Unknown fields are errors. Allowed values for academic_level and resource_type are still to be agreed (see docs/decisions.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "subject",
+    "topic",
+    "resource_type",
+    "status",
+    "language",
+    "description"
+  ],
+  "properties": {
+    "id": {
+      "description": "subject.topic.slug. Unique, immutable once published. The public URL is derived from it. The file may live anywhere.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*\\.[a-z0-9]+(-[a-z0-9]+)*\\.[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 140
+    },
+    "subject": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "topic": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "resource_type": {
+      "type": "string",
+      "enum": [
+        "notes",
+        "worked_examples",
+        "tutorial",
+        "quiz",
+        "past_paper",
+        "reference",
+        "video",
+        "download"
+      ]
+    },
+    "academic_level": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "author": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "editorial",
+            "community",
+            "individual"
+          ]
+        }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "reviewed",
+        "published"
+      ]
+    },
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
+    },
+    "tags": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 300
+    },
+    "order": {
+      "description": "Position within the topic (replaces the old prev/next links).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "related": {
+      "description": "IDs of other resources this one belongs with, for example a tutorial listing the note it accompanies. Every ID must exist in the library and must not be this file's own id.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*\\.[a-z0-9]+(-[a-z0-9]+)*\\.[a-z0-9]+(-[a-z0-9]+)*$"
+      }
+    }
+  }
+}
