@@ -77,12 +77,17 @@ impl WorkspaceValidationReport {
     }
 }
 
+/// Default threshold above which local image files trigger a size warning (1 MiB).
+pub const DEFAULT_MAX_IMAGE_BYTES: u64 = 1_048_576;
+
 /// Configuration for [`validate_workspace`].
 #[derive(Debug, Clone)]
 pub struct WorkspaceValidationOptions {
     pub frontmatter_schema_path: Option<PathBuf>,
     pub quiz_schema_path: Option<PathBuf>,
     pub raw_html_policy: RawHtmlPolicy,
+    pub require_image_alt_text: bool,
+    pub max_image_bytes: u64,
 }
 
 impl Default for WorkspaceValidationOptions {
@@ -91,6 +96,8 @@ impl Default for WorkspaceValidationOptions {
             frontmatter_schema_path: None,
             quiz_schema_path: None,
             raw_html_policy: RawHtmlPolicy::Allow,
+            require_image_alt_text: true,
+            max_image_bytes: DEFAULT_MAX_IMAGE_BYTES,
         }
     }
 }
@@ -262,7 +269,7 @@ pub fn validate_workspace(
             }
         }
 
-        // 4. Missing images & broken internal links
+        // 4. Missing images, image alt text / size checks, & broken internal links
         let arena = Arena::new();
         let ast = parse_document(&arena, &doc.source, &comrak_options);
         check_images_and_links(
@@ -271,6 +278,7 @@ pub fn validate_workspace(
             &workspace_root,
             &anchors_by_path,
             &comrak_options,
+            options,
             &mut issues,
         );
     }
@@ -393,6 +401,7 @@ fn check_images_and_links<'a>(
     workspace_root: &Path,
     anchors_by_path: &HashMap<PathBuf, &HashSet<String>>,
     comrak_options: &comrak::Options<'_>,
+    options: &WorkspaceValidationOptions,
     issues: &mut Vec<WorkspaceIssue>,
 ) {
     let file_dir = doc.abs_path.parent().unwrap_or(workspace_root);
@@ -402,11 +411,27 @@ fn check_images_and_links<'a>(
         let line = borrowed.sourcepos.start.line.max(1);
         match borrowed.value {
             NodeValue::Image(ref nl) => {
-                let raw_url = nl.url.trim();
-                if raw_url.is_empty() || is_external_or_data(raw_url) {
+                let raw_url = nl.url.trim().to_owned();
+                drop(borrowed);
+
+                if options.require_image_alt_text {
+                    let mut alt = String::new();
+                    collect_plain_text(node, &mut alt);
+                    if alt.trim().is_empty() {
+                        issues.push(WorkspaceIssue {
+                            file: doc.rel_path.clone(),
+                            line: Some(line),
+                            severity: Severity::Error,
+                            kind: WorkspaceIssueKind::ImageCheck,
+                            message: format!("image is missing alt text ({raw_url})"),
+                        });
+                    }
+                }
+
+                if raw_url.is_empty() || is_external_or_data(&raw_url) {
                     continue;
                 }
-                let (path_part, _) = split_fragment_and_query(raw_url);
+                let (path_part, _) = split_fragment_and_query(&raw_url);
                 if path_part.is_empty() {
                     continue;
                 }
@@ -419,6 +444,20 @@ fn check_images_and_links<'a>(
                             kind: WorkspaceIssueKind::MissingImage,
                             message: format!("missing image: {raw_url}"),
                         });
+                    } else if let Ok(meta) = std::fs::metadata(&resolved) {
+                        if meta.len() > options.max_image_bytes {
+                            issues.push(WorkspaceIssue {
+                                file: doc.rel_path.clone(),
+                                line: Some(line),
+                                severity: Severity::Warning,
+                                kind: WorkspaceIssueKind::ImageCheck,
+                                message: format!(
+                                    "image '{raw_url}' is large ({} bytes; limit {} bytes)",
+                                    meta.len(),
+                                    options.max_image_bytes
+                                ),
+                            });
+                        }
                     }
                 }
             }
@@ -520,12 +559,18 @@ fn split_fragment_and_query(url: &str) -> (&str, Option<&str>) {
     (path_only, frag)
 }
 
-fn resolve_local_target(raw_path: &str, file_dir: &Path, workspace_root: &Path) -> Option<PathBuf> {
+/// Normalizes a local image or internal link target path against `file_dir`
+/// (or `workspace_root` for `/...` root-relative paths), collapsing `.` and `..`.
+pub fn resolve_local_target(
+    raw_path: &str,
+    file_dir: &Path,
+    workspace_root: &Path,
+) -> Option<PathBuf> {
     let decoded = percent_decode(raw_path);
     if decoded.is_empty() {
         return None;
     }
-    let candidate = if let Some(root_rel) = decoded.strip_prefix('/') {
+    let raw = if let Some(root_rel) = decoded.strip_prefix('/') {
         workspace_root.join(root_rel)
     } else {
         let p = PathBuf::from(&decoded);
@@ -535,7 +580,109 @@ fn resolve_local_target(raw_path: &str, file_dir: &Path, workspace_root: &Path) 
             file_dir.join(p)
         }
     };
-    Some(candidate)
+    Some(normalize_path_lexical(&raw))
+}
+
+fn normalize_path_lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut stack: Vec<Component<'_>> = Vec::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => match stack.last() {
+                Some(Component::Normal(_)) => {
+                    stack.pop();
+                }
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                _ => stack.push(comp),
+            },
+            _ => stack.push(comp),
+        }
+    }
+    stack.iter().collect()
+}
+
+/// Runs standalone image checks (alt text, relative path resolution, and file size warnings)
+/// on a single Markdown document.
+pub fn check_document_images(
+    source: &str,
+    file_path: Option<&Path>,
+    workspace_root: Option<&Path>,
+    max_image_bytes: u64,
+) -> Vec<WorkspaceIssue> {
+    let comrak_options = build_comrak_options(&RenderOptions::default());
+    let arena = Arena::new();
+    let ast = parse_document(&arena, source, &comrak_options);
+
+    let default_root = PathBuf::from(".");
+    let root = workspace_root
+        .or_else(|| file_path.and_then(Path::parent))
+        .unwrap_or(&default_root);
+    let file_dir = file_path.and_then(Path::parent).unwrap_or(root);
+    let file_label = file_path
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "(unsaved)".to_owned());
+
+    let mut issues = Vec::new();
+    for node in ast.descendants() {
+        let borrowed = node.data.borrow();
+        let line = borrowed.sourcepos.start.line.max(1);
+        let NodeValue::Image(ref nl) = borrowed.value else {
+            continue;
+        };
+        let raw_url = nl.url.trim().to_owned();
+        drop(borrowed);
+
+        let mut alt = String::new();
+        collect_plain_text(node, &mut alt);
+        if alt.trim().is_empty() {
+            issues.push(WorkspaceIssue {
+                file: file_label.clone(),
+                line: Some(line),
+                severity: Severity::Error,
+                kind: WorkspaceIssueKind::ImageCheck,
+                message: format!("image is missing alt text ({raw_url})"),
+            });
+        }
+
+        if raw_url.is_empty() || is_external_or_data(&raw_url) {
+            continue;
+        }
+        let (path_part, _) = split_fragment_and_query(&raw_url);
+        if path_part.is_empty() {
+            continue;
+        }
+        if file_path.is_none() && workspace_root.is_none() {
+            continue;
+        }
+        if let Some(resolved) = resolve_local_target(path_part, file_dir, root) {
+            if !resolved.is_file() {
+                issues.push(WorkspaceIssue {
+                    file: file_label.clone(),
+                    line: Some(line),
+                    severity: Severity::Error,
+                    kind: WorkspaceIssueKind::MissingImage,
+                    message: format!("missing image: {raw_url}"),
+                });
+            } else if let Ok(meta) = std::fs::metadata(&resolved) {
+                if meta.len() > max_image_bytes {
+                    issues.push(WorkspaceIssue {
+                        file: file_label.clone(),
+                        line: Some(line),
+                        severity: Severity::Warning,
+                        kind: WorkspaceIssueKind::ImageCheck,
+                        message: format!(
+                            "image '{raw_url}' is large ({} bytes; limit {} bytes)",
+                            meta.len(),
+                            max_image_bytes
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    issues
 }
 
 fn decode_anchor(raw: &str) -> String {
@@ -675,6 +822,49 @@ mod tests {
             .issues
             .iter()
             .any(|i| i.kind == WorkspaceIssueKind::QuizAnswerOutOfRange));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn image_checks_require_alt_text_resolve_relative_paths_and_warn_on_large_files() {
+        let root = temp_workspace("image_checks");
+        std::fs::create_dir_all(root.join("assets")).expect("assets dir");
+        std::fs::create_dir_all(root.join("notes/sub")).expect("notes/sub dir");
+
+        std::fs::write(root.join("assets/small.png"), vec![1u8; 32]).expect("small img");
+        std::fs::write(root.join("assets/large.png"), vec![2u8; 4096]).expect("large img");
+
+        // 1. Missing alt text
+        let md_no_alt = valid_doc("no-alt", "calculus", "![](../../assets/small.png)\n");
+        let file_path = root.join("notes/sub/doc.md");
+        std::fs::write(&file_path, &md_no_alt).expect("write doc");
+
+        let alt_issues = check_document_images(&md_no_alt, Some(&file_path), Some(&root), 1024);
+        assert!(alt_issues
+            .iter()
+            .any(|i| i.kind == WorkspaceIssueKind::ImageCheck && i.message.contains("missing alt text")));
+
+        // 2. Relative path resolution (both `../../assets/small.png` and `/assets/small.png`)
+        let md_rel = valid_doc(
+            "rel-paths",
+            "calculus",
+            "![Small](../../assets/small.png)\n\n![Root]( /assets/small.png )\n",
+        );
+        let rel_issues = check_document_images(&md_rel, Some(&file_path), Some(&root), 1024);
+        assert!(rel_issues.is_empty(), "unexpected issues: {rel_issues:?}");
+
+        let resolved = resolve_local_target("../../assets/small.png", &root.join("notes/sub"), &root)
+            .expect("resolve relative");
+        assert_eq!(resolved, normalize_path_lexical(&root.join("assets/small.png")));
+
+        // 3. Large file warning
+        let md_large = valid_doc("large-img", "calculus", "![Large diagram](../../assets/large.png)\n");
+        let large_issues = check_document_images(&md_large, Some(&file_path), Some(&root), 1024);
+        assert_eq!(large_issues.len(), 1);
+        assert_eq!(large_issues[0].severity, Severity::Warning);
+        assert_eq!(large_issues[0].kind, WorkspaceIssueKind::ImageCheck);
+        assert!(large_issues[0].message.contains("large"));
 
         let _ = std::fs::remove_dir_all(&root);
     }

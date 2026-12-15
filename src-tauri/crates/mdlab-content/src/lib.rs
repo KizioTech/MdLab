@@ -13,6 +13,7 @@ pub use templates::{
     DocumentTemplateInfo, ScaffoldDocumentRequest, ScaffoldedDocument, TemplateError,
 };
 pub use workspace::{
-    validate_workspace, Severity, WorkspaceIssue, WorkspaceIssueKind, WorkspaceValidationOptions,
-    WorkspaceValidationReport,
+    check_document_images, resolve_local_target, validate_workspace, Severity, WorkspaceIssue,
+    WorkspaceIssueKind, WorkspaceValidationOptions, WorkspaceValidationReport,
+    DEFAULT_MAX_IMAGE_BYTES,
 };

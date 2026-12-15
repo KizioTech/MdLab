@@ -64,6 +64,20 @@ fn run_validate(args: &[String]) -> ExitCode {
                     }
                 };
             }
+            "--max-image-bytes" => {
+                i += 1;
+                let Some(val) = args.get(i) else {
+                    eprintln!("Missing value for --max-image-bytes");
+                    return ExitCode::from(2);
+                };
+                match val.parse::<u64>() {
+                    Ok(bytes) => options.max_image_bytes = bytes,
+                    Err(_) => {
+                        eprintln!("Invalid --max-image-bytes integer '{val}'");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
             "--json" => json_output = true,
             flag if flag.starts_with('-') => {
                 eprintln!("Unknown flag: {flag}");
