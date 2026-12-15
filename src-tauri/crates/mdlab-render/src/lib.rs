@@ -2,14 +2,16 @@ pub mod callouts;
 mod error;
 pub mod frontmatter;
 pub mod math;
+mod normalize;
 
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::{format_html, parse_document, Anchorizer, Arena, Options};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::callouts::transform_callouts;
 use crate::frontmatter::{parse_yaml_front_matter, render_front_matter_card, FrontMatterEntry};
 use crate::math::{extract_math_segments, restore_math_placeholders, MathSegment};
+use crate::normalize::normalize_pre_attributes;
 pub use error::RenderError;
 
 #[derive(Debug, Clone, Serialize)]
@@ -34,8 +36,43 @@ pub struct RenderResult {
     pub line_count: usize,
 }
 
-/// Builds the default CommonMark + GFM options used by MarkdownLab.
-pub fn build_comrak_options() -> Options<'static> {
+/// How math expressions are represented in the rendered HTML.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MathOutputMode {
+    /// Emit `.mdlab-math` placeholders for the editor to typeset.
+    #[default]
+    Placeholder,
+    /// Emit finished math HTML. The engine is configured separately.
+    Html,
+}
+
+/// Rendering options shared by the editor and build tooling.
+///
+/// The defaults reproduce MarkdownLab's original rendering behaviour exactly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RenderOptions {
+    /// Pass raw HTML through instead of escaping it.
+    pub allow_raw_html: bool,
+    /// Emit `data-sourcepos` attributes for editor scroll synchronisation.
+    pub emit_source_positions: bool,
+    /// Placeholder mode for the editor, or finished HTML for build output.
+    pub math_output: MathOutputMode,
+}
+
+impl Default for RenderOptions {
+    fn default() -> Self {
+        Self {
+            allow_raw_html: true,
+            emit_source_positions: true,
+            math_output: MathOutputMode::Placeholder,
+        }
+    }
+}
+
+/// Builds the CommonMark + GFM options used by MarkdownLab.
+pub fn build_comrak_options(render_options: &RenderOptions) -> Options<'static> {
     let mut options = Options::default();
     options.extension.strikethrough = true;
     options.extension.tagfilter = true;
@@ -47,25 +84,39 @@ pub fn build_comrak_options() -> Options<'static> {
     options.extension.front_matter_delimiter = Some("---".to_owned());
 
     options.parse.smart = false;
-    options.render.unsafe_ = true;
+    options.render.unsafe_ = render_options.allow_raw_html;
+    options.render.escape = !render_options.allow_raw_html;
     options.render.github_pre_lang = true;
-    options.render.sourcepos = true;
+    options.render.sourcepos = render_options.emit_source_positions;
     options
 }
 
-/// Renders Markdown into HTML with AST-extracted TOC, YAML front matter card, callouts, and sourcepos.
+/// Renders Markdown using the default options.
 pub fn render_markdown(source: &str) -> Result<RenderResult, RenderError> {
+    render_markdown_with_options(source, &RenderOptions::default())
+}
+
+/// Renders Markdown into HTML with AST-extracted TOC, YAML front matter card, callouts, and sourcepos.
+pub fn render_markdown_with_options(
+    source: &str,
+    options: &RenderOptions,
+) -> Result<RenderResult, RenderError> {
     let extracted = extract_math_segments(source);
-    let options = build_comrak_options();
+    if options.math_output == MathOutputMode::Html && !extracted.segments.is_empty() {
+        return Err(RenderError::MathEngineUnavailable);
+    }
+
+    let comrak_options = build_comrak_options(options);
     let arena = Arena::new();
-    let root = parse_document(&arena, &extracted.masked_markdown, &options);
+    let root = parse_document(&arena, &extracted.masked_markdown, &comrak_options);
 
     let front_matter = extract_front_matter(root);
     let toc = extract_toc(root);
 
     let mut raw_html_bytes = Vec::new();
-    format_html(root, &options, &mut raw_html_bytes)?;
-    let raw_html = String::from_utf8_lossy(&raw_html_bytes).into_owned();
+    format_html(root, &comrak_options, &mut raw_html_bytes)?;
+    let raw_html = String::from_utf8_lossy(&raw_html_bytes);
+    let raw_html = normalize_pre_attributes(&raw_html);
 
     let with_callouts = transform_callouts(&raw_html);
     let with_math = restore_math_placeholders(&with_callouts, &extracted.segments);
@@ -181,5 +232,60 @@ mod tests {
         assert_eq!(res.math_segments.len(), 2);
         assert!(res.html.contains("data-math-tex=\"a_i + b_j = c_{ij}\""));
         assert!(res.html.contains("data-math-tex=\"f(x) = x^2\""));
+    }
+
+    #[test]
+    fn default_options_match_editor_behaviour() {
+        let options = RenderOptions::default();
+        assert!(options.allow_raw_html);
+        assert!(options.emit_source_positions);
+        assert_eq!(options.math_output, MathOutputMode::Placeholder);
+    }
+
+    #[test]
+    fn raw_html_can_be_escaped_instead_of_rendered() {
+        let md = "Inline <span class=\"badge\">badge</span>.\n\n<div>Block</div>\n";
+        let options = RenderOptions {
+            allow_raw_html: false,
+            ..RenderOptions::default()
+        };
+        let res = render_markdown_with_options(md, &options).expect("render should succeed");
+        assert!(res.html.contains("&lt;span class=&quot;badge&quot;&gt;"));
+        assert!(res.html.contains("&lt;div&gt;Block&lt;/div&gt;"));
+        assert!(!res.html.contains("<span class=\"badge\">"));
+    }
+
+    #[test]
+    fn source_positions_can_be_disabled() {
+        let md = "# Heading\n\nParagraph.\n\n```rust\nlet x = 1;\n```\n";
+        let options = RenderOptions {
+            emit_source_positions: false,
+            ..RenderOptions::default()
+        };
+        let res = render_markdown_with_options(md, &options).expect("render should succeed");
+        assert!(!res.html.contains("data-sourcepos"));
+        assert!(res.html.contains("<pre lang=\"rust\">"));
+    }
+
+    #[test]
+    fn finished_math_html_requires_a_math_engine() {
+        let options = RenderOptions {
+            math_output: MathOutputMode::Html,
+            ..RenderOptions::default()
+        };
+        let error = render_markdown_with_options("Inline $x^2$.", &options)
+            .expect_err("finished math HTML needs an engine");
+        assert!(matches!(error, RenderError::MathEngineUnavailable));
+    }
+
+    #[test]
+    fn finished_math_html_without_math_renders_normally() {
+        let options = RenderOptions {
+            math_output: MathOutputMode::Html,
+            ..RenderOptions::default()
+        };
+        let res = render_markdown_with_options("# No math\n", &options)
+            .expect("documents without math need no engine");
+        assert!(res.html.contains("<h1"));
     }
 }

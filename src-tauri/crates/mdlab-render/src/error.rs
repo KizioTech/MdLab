@@ -8,4 +8,7 @@ use thiserror::Error;
 pub enum RenderError {
     #[error("I/O error while writing rendered HTML: {0}")]
     Io(#[from] std::io::Error),
+
+    #[error("finished math HTML was requested, but no math engine is configured")]
+    MathEngineUnavailable,
 }
