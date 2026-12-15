@@ -133,6 +133,7 @@ class MarkdownLabApp {
     tocWidth: 240,
     mathEngine: "builtin",
     builtinMathEngine: "katex",
+    rawHtmlPolicy: "allow",
     globalMacros: "",
     globalPreamble: "",
   };
@@ -698,6 +699,7 @@ class MarkdownLabApp {
       lineHeight: this.settings.lineHeight,
       contentWidth: this.settings.contentWidth,
       loadRemoteImages: this.settings.loadRemoteImages,
+      rawHtmlPolicy: this.settings.rawHtmlPolicy,
     };
   }
 
@@ -709,6 +711,7 @@ class MarkdownLabApp {
     this.settings.lineHeight = patch.lineHeight;
     this.settings.contentWidth = patch.contentWidth;
     this.settings.loadRemoteImages = patch.loadRemoteImages;
+    this.settings.rawHtmlPolicy = patch.rawHtmlPolicy;
 
     applyAppearanceSettings(this.settings);
     this.topBar.setTheme(patch.theme);
@@ -735,6 +738,7 @@ class MarkdownLabApp {
     this.settings.lineHeight = this.settingsPreviewSnapshot.lineHeight;
     this.settings.contentWidth = this.settingsPreviewSnapshot.contentWidth;
     this.settings.loadRemoteImages = this.settingsPreviewSnapshot.loadRemoteImages;
+    this.settings.rawHtmlPolicy = this.settingsPreviewSnapshot.rawHtmlPolicy;
     this.settingsPreviewSnapshot = null;
 
     applyAppearanceSettings(this.settings);
@@ -750,6 +754,7 @@ class MarkdownLabApp {
   private applySettingsPatch(patch: SettingsPatch): void {
     const prevThemeMode = document.documentElement.dataset.themeMode;
     const prevLoadRemote = this.settings.loadRemoteImages;
+    const prevRawHtmlPolicy = this.settings.rawHtmlPolicy;
 
     this.settings.mathEngine = patch.mathEngine;
     this.settings.builtinMathEngine = patch.builtinMathEngine;
@@ -771,6 +776,7 @@ class MarkdownLabApp {
     this.settings.contentWidth = patch.contentWidth;
     this.settings.autosave = patch.autosave;
     this.settings.loadRemoteImages = patch.loadRemoteImages;
+    this.settings.rawHtmlPolicy = patch.rawHtmlPolicy;
     if (Object.keys(patch.themeOverrides).length > 0) {
       this.settings.themeOverrides[patch.resolvedThemeKey] = patch.themeOverrides;
     } else {
@@ -791,7 +797,12 @@ class MarkdownLabApp {
     this.scheduleSettingsSave();
     const active = this.getActiveTab();
     const themeModeChanged = prevThemeMode !== document.documentElement.dataset.themeMode;
-    if (active && (themeModeChanged || prevLoadRemote !== patch.loadRemoteImages)) {
+    if (
+      active &&
+      (themeModeChanged ||
+        prevLoadRemote !== patch.loadRemoteImages ||
+        prevRawHtmlPolicy !== patch.rawHtmlPolicy)
+    ) {
       void this.renderNow(active.content);
     }
   }
@@ -1430,13 +1441,19 @@ class MarkdownLabApp {
       return;
     }
     const seq = ++this.renderSeq;
+    const activeTab = this.getActiveTab();
     try {
-      const result = await invoke<RenderResult>("render_markdown", { markdown });
+      const result = await invoke<RenderResult>("render_markdown", {
+        markdown,
+        rawHtmlPolicy: this.settings.rawHtmlPolicy,
+        filePath: activeTab?.path ?? activeTab?.name ?? null,
+      });
       if (seq !== this.renderSeq) {
         return;
       }
       this.currentToc = result.toc;
       this.tocSidebar.setItems(result.toc);
+      this.preview.setWarnings(result.rawHtmlWarnings.map((w) => w.message));
       const mathCfg = this.getMathRenderConfig();
       const baseDir = this.getActiveBaseDir();
       const projectRoot = this.project?.rootPath ?? null;

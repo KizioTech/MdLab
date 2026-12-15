@@ -1081,6 +1081,29 @@ body,
   font-size: 0.85em;
 }
 
+.preview-warnings-bar {
+  max-width: var(--preview-max-width);
+  margin: 0 auto 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--warning);
+  border-left: 4px solid var(--warning);
+  background-color: var(--warning-soft);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.preview-warnings-title {
+  font-weight: 700;
+  color: var(--warning);
+  margin-bottom: 4px;
+}
+
+.preview-warnings-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
 .render-error-box {
   padding: 12px 16px;
   border-radius: 8px;

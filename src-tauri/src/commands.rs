@@ -241,11 +241,32 @@ impl TexDetectionState {
 
 /// Renders Markdown to HTML on a blocking worker thread so the UI never stalls.
 #[tauri::command]
-pub async fn render_markdown(markdown: String) -> Result<RenderResult, AppError> {
-    tokio::task::spawn_blocking(move || render::render_markdown(&markdown))
-        .await
-        .map_err(|err| AppError::TaskJoin(err.to_string()))?
-        .map_err(AppError::from)
+pub async fn render_markdown(
+    markdown: String,
+    raw_html_policy: Option<String>,
+    file_path: Option<String>,
+) -> Result<RenderResult, AppError> {
+    tokio::task::spawn_blocking(move || {
+        let policy = match raw_html_policy
+            .as_deref()
+            .unwrap_or("allow")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "warn" => render::RawHtmlPolicy::Warn,
+            "reject" => render::RawHtmlPolicy::Reject,
+            _ => render::RawHtmlPolicy::Allow,
+        };
+        let options = render::RenderOptions {
+            raw_html_policy: policy,
+            source_path: file_path,
+            ..render::RenderOptions::default()
+        };
+        render::render_markdown_with_options(&markdown, &options)
+    })
+    .await
+    .map_err(|err| AppError::TaskJoin(err.to_string()))?
+    .map_err(AppError::from)
 }
 
 /// Reads a Markdown file from disk.

@@ -16,6 +16,14 @@ export type ThemeId =
 export type FontFamilyChoice = "sans" | "serif" | "mono";
 export type MathEngineMode = "builtin" | "native" | "auto";
 export type BuiltinMathEngine = "katex" | "mathjax";
+export type RawHtmlPolicy = "allow" | "warn" | "reject";
+
+export interface RawHtmlWarning {
+  file: string | null;
+  line: number;
+  snippet: string;
+  message: string;
+}
 
 export interface MathSegment {
   id: number;
@@ -48,6 +56,7 @@ export interface RenderResult {
   toc: TocItem[];
   frontMatter: FrontMatterEntry[];
   structuredIssues: StructuredBlockIssue[];
+  rawHtmlWarnings: RawHtmlWarning[];
   wordCount: number;
   charCount: number;
   lineCount: number;
@@ -141,6 +150,7 @@ export interface AppSettings {
   tocWidth: number;
   mathEngine: MathEngineMode;
   builtinMathEngine: BuiltinMathEngine;
+  rawHtmlPolicy: RawHtmlPolicy;
   globalMacros: string;
   globalPreamble: string;
 }

@@ -1,5 +1,12 @@
 use thiserror::Error;
 
+fn format_raw_html_rejection(file: Option<&str>, line: usize, snippet: &str) -> String {
+    match file {
+        Some(path) => format!("{path}:{line}: raw HTML is not allowed ({snippet})"),
+        None => format!("line {line}: raw HTML is not allowed ({snippet})"),
+    }
+}
+
 /// Errors produced while rendering a Markdown document.
 ///
 /// This type is intentionally independent of the desktop app so the same
@@ -11,4 +18,11 @@ pub enum RenderError {
 
     #[error("finished math HTML was requested, but no math engine is configured")]
     MathEngineUnavailable,
+
+    #[error("{}", format_raw_html_rejection(.file.as_deref(), *.line, .snippet))]
+    RawHtmlRejected {
+        file: Option<String>,
+        line: usize,
+        snippet: String,
+    },
 }

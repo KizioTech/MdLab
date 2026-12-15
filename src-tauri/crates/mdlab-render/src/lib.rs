@@ -3,6 +3,7 @@ mod error;
 pub mod frontmatter;
 pub mod math;
 mod normalize;
+pub mod raw_html;
 pub mod structured;
 
 use comrak::nodes::{AstNode, NodeValue};
@@ -14,6 +15,8 @@ pub use crate::callouts::{default_callouts, CalloutDefinition};
 use crate::frontmatter::{parse_yaml_front_matter, render_front_matter_card, FrontMatterEntry};
 use crate::math::{extract_math_segments, restore_math_placeholders, MathSegment};
 use crate::normalize::normalize_pre_attributes;
+use crate::raw_html::{find_raw_html_hits, to_warnings};
+pub use crate::raw_html::{sanitize_html, RawHtmlPolicy, RawHtmlWarning};
 use crate::structured::prepare_structured_blocks_in_ast;
 pub use crate::structured::{
     default_structured_blocks, StructuredBlockConfig, StructuredBlockIssue,
@@ -38,6 +41,7 @@ pub struct RenderResult {
     pub toc: Vec<TocItem>,
     pub front_matter: Vec<FrontMatterEntry>,
     pub structured_issues: Vec<StructuredBlockIssue>,
+    pub raw_html_warnings: Vec<RawHtmlWarning>,
     pub word_count: usize,
     pub char_count: usize,
     pub line_count: usize,
@@ -70,6 +74,12 @@ pub struct RenderOptions {
     pub callouts: Vec<CalloutDefinition>,
     /// Configurable YAML-backed fenced code block types validated against JSON Schemas.
     pub structured_blocks: Vec<StructuredBlockConfig>,
+    /// Policy for handling raw HTML inside Markdown (`allow`, `warn`, or `reject`).
+    pub raw_html_policy: RawHtmlPolicy,
+    /// When raw HTML is allowed (or warned), strip unsafe tags/attributes such as `<script>` and `on*`.
+    pub sanitize_raw_html: bool,
+    /// Optional source file path included in raw HTML rejection/warning diagnostics.
+    pub source_path: Option<String>,
 }
 
 impl Default for RenderOptions {
@@ -80,6 +90,9 @@ impl Default for RenderOptions {
             math_output: MathOutputMode::Placeholder,
             callouts: default_callouts(),
             structured_blocks: default_structured_blocks(),
+            raw_html_policy: RawHtmlPolicy::Allow,
+            sanitize_raw_html: false,
+            source_path: None,
         }
     }
 }
@@ -97,6 +110,9 @@ impl RenderOptions {
             math_output: MathOutputMode::Html,
             callouts: default_callouts(),
             structured_blocks: default_structured_blocks(),
+            raw_html_policy: RawHtmlPolicy::Allow,
+            sanitize_raw_html: true,
+            source_path: None,
         }
     }
 }
@@ -141,6 +157,29 @@ pub fn render_markdown_with_options(
     let front_matter = extract_front_matter(root);
     let toc = extract_toc(root);
 
+    let raw_html_warnings = if options.allow_raw_html {
+        match options.raw_html_policy {
+            RawHtmlPolicy::Allow => Vec::new(),
+            RawHtmlPolicy::Warn => {
+                let hits = find_raw_html_hits(root);
+                to_warnings(&hits, options.source_path.as_deref())
+            }
+            RawHtmlPolicy::Reject => {
+                let hits = find_raw_html_hits(root);
+                if let Some(first) = hits.into_iter().next() {
+                    return Err(RenderError::RawHtmlRejected {
+                        file: options.source_path.clone(),
+                        line: first.line,
+                        snippet: first.snippet,
+                    });
+                }
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
+
     let callout_meta = prepare_callouts_in_ast(&arena, root, &options.callouts, &comrak_options)?;
     let mut structured_issues = Vec::new();
     let structured_meta = prepare_structured_blocks_in_ast(
@@ -164,6 +203,11 @@ pub fn render_markdown_with_options(
         &mut raw_html,
     )?;
     let raw_html = normalize_pre_attributes(&raw_html);
+    let raw_html = if options.allow_raw_html && options.sanitize_raw_html {
+        sanitize_html(&raw_html)
+    } else {
+        raw_html
+    };
 
     let with_math = restore_math_placeholders(&raw_html, &math_segments);
     let fm_card = render_front_matter_card(&front_matter);
@@ -187,6 +231,7 @@ pub fn render_markdown_with_options(
         toc,
         front_matter,
         structured_issues,
+        raw_html_warnings,
         word_count,
         char_count,
         line_count,
@@ -520,5 +565,54 @@ front: Missing back field
         assert!(res.html.contains("data-math-tex=\"\\cos x\""));
         assert_eq!(res.structured_issues.len(), 1);
         assert!(res.html.contains("Invalid <code>flashcard</code> block"));
+    }
+
+    #[test]
+    fn raw_html_policy_allow_warn_and_reject_modes() {
+        let md = "# Title\n\nParagraph with $x^2$ and <span class=\"badge\">ok</span>.\n\n<div onclick=\"evil()\">Box</div>\n";
+
+        // 1. Allow (with sanitization enabled)
+        let allow_opts = RenderOptions {
+            raw_html_policy: RawHtmlPolicy::Allow,
+            sanitize_raw_html: true,
+            ..RenderOptions::default()
+        };
+        let allow_res = render_markdown_with_options(md, &allow_opts).expect("allow succeeds");
+        assert!(allow_res.raw_html_warnings.is_empty());
+        assert!(allow_res.html.contains("<span class=\"badge\">ok</span>"));
+        assert!(allow_res.html.contains("<div>Box</div>"));
+        assert!(!allow_res.html.contains("onclick"));
+        assert!(allow_res.html.contains("data-math-tex=\"x^2\""));
+
+        // 2. Warn
+        let warn_opts = RenderOptions {
+            raw_html_policy: RawHtmlPolicy::Warn,
+            source_path: Some("notes/intro.md".to_owned()),
+            ..RenderOptions::default()
+        };
+        let warn_res = render_markdown_with_options(md, &warn_opts).expect("warn succeeds");
+        assert_eq!(warn_res.raw_html_warnings.len(), 2);
+        assert_eq!(warn_res.raw_html_warnings[0].line, 3);
+        assert_eq!(warn_res.raw_html_warnings[1].line, 5);
+        assert_eq!(
+            warn_res.raw_html_warnings[0].file.as_deref(),
+            Some("notes/intro.md")
+        );
+
+        // 3. Reject
+        let reject_opts = RenderOptions {
+            raw_html_policy: RawHtmlPolicy::Reject,
+            source_path: Some("notes/intro.md".to_owned()),
+            ..RenderOptions::default()
+        };
+        let err = render_markdown_with_options(md, &reject_opts).expect_err("reject must fail");
+        let msg = err.to_string();
+        assert!(msg.contains("notes/intro.md:3"), "unexpected error: {msg}");
+
+        // 4. Clean document with math passes under Reject
+        let clean_md = "# Clean\n\nOnly math $a + b$ and > [!NOTE]\n> Safe.\n";
+        let clean_res =
+            render_markdown_with_options(clean_md, &reject_opts).expect("clean md passes reject");
+        assert!(clean_res.html.contains("data-math-tex=\"a + b\""));
     }
 }

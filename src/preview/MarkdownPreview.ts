@@ -115,6 +115,7 @@ function tableModelFromElement(table: HTMLTableElement): TableModel {
  */
 export class MarkdownPreview {
   private readonly container: HTMLElement;
+  private readonly warningsBanner: HTMLElement;
   private readonly article: HTMLElement;
   private readonly callbacks: PreviewCallbacks;
   private readonly insertTableButton: HTMLButtonElement;
@@ -133,6 +134,11 @@ export class MarkdownPreview {
 
     this.container = document.createElement("div");
     this.container.className = "preview-scroller";
+
+    this.warningsBanner = document.createElement("div");
+    this.warningsBanner.className = "preview-warnings-bar hidden";
+    this.warningsBanner.setAttribute("role", "status");
+    this.container.appendChild(this.warningsBanner);
 
     this.article = document.createElement("article");
     this.article.className = "markdown-body";
@@ -722,7 +728,28 @@ export class MarkdownPreview {
     this.container.scrollTop = Math.max(0, last.offsetTop - 16);
   }
 
+  setWarnings(messages: string[]): void {
+    this.warningsBanner.innerHTML = "";
+    if (messages.length === 0) {
+      this.warningsBanner.classList.add("hidden");
+      return;
+    }
+    const title = document.createElement("div");
+    title.className = "preview-warnings-title";
+    title.textContent = `${messages.length} warning${messages.length === 1 ? "" : "s"}`;
+    const list = document.createElement("ul");
+    list.className = "preview-warnings-list";
+    for (const msg of messages) {
+      const li = document.createElement("li");
+      li.textContent = msg;
+      list.appendChild(li);
+    }
+    this.warningsBanner.append(title, list);
+    this.warningsBanner.classList.remove("hidden");
+  }
+
   showError(message: string): void {
+    this.setWarnings([]);
     this.article.innerHTML = "";
     const box = document.createElement("div");
     box.className = "render-error-box";

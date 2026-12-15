@@ -64,6 +64,7 @@ pub struct AppSettings {
     pub toc_width: u32,
     pub math_engine: String,
     pub builtin_math_engine: String,
+    pub raw_html_policy: String,
     pub global_macros: String,
     pub global_preamble: String,
 }
@@ -95,6 +96,7 @@ impl Default for AppSettings {
             toc_width: 240,
             math_engine: "builtin".to_owned(),
             builtin_math_engine: "katex".to_owned(),
+            raw_html_policy: "allow".to_owned(),
             global_macros: String::new(),
             global_preamble: String::new(),
         }
@@ -152,6 +154,7 @@ mod tests {
         assert_eq!(settings.view_mode, "split");
         assert_eq!(settings.theme, "system");
         assert_eq!(settings.layout_preset, "developer");
+        assert_eq!(settings.raw_html_policy, "allow");
 
         settings.touch_recent_project("/proj/a");
         settings.touch_recent_project("/proj/b");

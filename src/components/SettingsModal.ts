@@ -4,6 +4,7 @@ import type {
   FontFamilyChoice,
   LayoutPreset,
   MathEngineMode,
+  RawHtmlPolicy,
   TexDetectionResult,
   ThemeColorOverrides,
   ThemeId,
@@ -35,6 +36,7 @@ export interface SettingsPatch {
   contentWidth: number;
   autosave: boolean;
   loadRemoteImages: boolean;
+  rawHtmlPolicy: RawHtmlPolicy;
   resolvedThemeKey: string;
   themeOverrides: ThemeColorOverrides;
 }
@@ -47,6 +49,7 @@ export interface SettingsPreviewPatch {
   lineHeight: number;
   contentWidth: number;
   loadRemoteImages: boolean;
+  rawHtmlPolicy: RawHtmlPolicy;
 }
 
 export interface SettingsModalCallbacks {
@@ -150,6 +153,7 @@ export class SettingsModal {
   private readonly lineHeightInput: HTMLInputElement;
   private readonly contentWidthInput: HTMLInputElement;
   private readonly loadRemoteInput: HTMLInputElement;
+  private readonly rawHtmlPolicySelect: HTMLSelectElement;
 
   // Math inputs
   private readonly engineSelect: HTMLSelectElement;
@@ -383,6 +387,19 @@ export class SettingsModal {
       "When off, remote images show their alt text with a Load button.",
       this.loadRemoteInput,
     );
+
+    this.rawHtmlPolicySelect = this.select([
+      { value: "allow", label: "Allow (render raw HTML)" },
+      { value: "warn", label: "Warn (render with warnings)" },
+      { value: "reject", label: "Reject (error with file and line)" },
+    ]);
+    this.rawHtmlPolicySelect.addEventListener("change", () => this.queuePreview());
+    this.addRow(
+      previewRow,
+      "Raw HTML policy",
+      "Choose whether raw HTML embedded in Markdown is allowed, flagged, or rejected.",
+      this.rawHtmlPolicySelect,
+    );
     preview.appendChild(previewRow);
 
     // --- MATH ---
@@ -592,6 +609,7 @@ export class SettingsModal {
     this.contentWidthInput.value = String(params.settings.contentWidth);
     this.autosaveInput.checked = params.settings.autosave;
     this.loadRemoteInput.checked = params.settings.loadRemoteImages !== false;
+    this.rawHtmlPolicySelect.value = params.settings.rawHtmlPolicy ?? "allow";
     this.populateThemeColorPickers();
 
     this.engineSelect.value = params.settings.mathEngine;
@@ -760,6 +778,7 @@ export class SettingsModal {
       lineHeight: Number(clamp(Number(this.lineHeightInput.value), 1.2, 2.3, 1.7).toFixed(2)),
       contentWidth: Math.round(clamp(Number(this.contentWidthInput.value), 520, 1400, 780)),
       loadRemoteImages: this.loadRemoteInput.checked,
+      rawHtmlPolicy: this.rawHtmlPolicySelect.value as RawHtmlPolicy,
     };
   }
 
@@ -778,6 +797,7 @@ export class SettingsModal {
       this.lineHeightInput.value = "1.7";
       this.contentWidthInput.value = "780";
       this.loadRemoteInput.checked = true;
+      this.rawHtmlPolicySelect.value = "allow";
     } else if (this.activeSection === "math") {
       this.engineSelect.value = "builtin";
       this.builtinSelect.value = "katex";
@@ -845,6 +865,7 @@ export class SettingsModal {
       contentWidth: preview.contentWidth,
       autosave: this.autosaveInput.checked,
       loadRemoteImages: preview.loadRemoteImages,
+      rawHtmlPolicy: preview.rawHtmlPolicy,
       resolvedThemeKey,
       themeOverrides,
     });
