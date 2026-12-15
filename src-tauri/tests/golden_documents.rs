@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use markdownlab_lib::render::render_markdown;
 
 mod common;
-use common::{canonicalize_html, normalize_newlines};
+use common::normalize_newlines;
 
 const CASES: &[&str] = &["math-heavy", "callouts", "structured"];
 
@@ -31,7 +31,7 @@ fn representative_documents_match_frozen_html() {
             &std::fs::read_to_string(fixture_path(name))
                 .unwrap_or_else(|err| panic!("read fixture {name}: {err}")),
         );
-        let rendered = canonicalize_html(
+        let rendered = normalize_newlines(
             &render_markdown(&source)
                 .unwrap_or_else(|err| panic!("render fixture {name}: {err}"))
                 .html,
@@ -45,7 +45,7 @@ fn representative_documents_match_frozen_html() {
             std::fs::write(&path, &rendered).expect("write golden file");
         }
 
-        let expected = canonicalize_html(
+        let expected = normalize_newlines(
             &std::fs::read_to_string(&path)
                 .unwrap_or_else(|err| panic!("read golden {name}: {err}")),
         );

@@ -6,13 +6,13 @@ use markdownlab_lib::fs::tree::scan_project_folder;
 use markdownlab_lib::render::render_markdown;
 
 mod common;
-use common::canonicalize_html;
+use common::normalize_newlines;
 
 #[test]
 fn sample_md_matches_golden_html() {
     let sample = include_str!("../../sample.md").replace("\r\n", "\n");
     let result = render_markdown(&sample).expect("sample.md should render cleanly");
-    let rendered = canonicalize_html(&result.html);
+    let rendered = normalize_newlines(&result.html);
 
     let golden_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -29,7 +29,7 @@ fn sample_md_matches_golden_html() {
     let expected = std::fs::read_to_string(&golden_path).expect("read golden file");
     assert_eq!(
         rendered,
-        canonicalize_html(&expected),
+        normalize_newlines(&expected),
         "Rendered HTML for sample.md drifted from golden snapshot"
     );
 }
