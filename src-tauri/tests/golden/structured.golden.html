@@ -1,0 +1,51 @@
+<aside class="mdlab-frontmatter" aria-label="Document metadata"><div class="fm-header">Document Metadata</div><dl class="fm-grid"><dt class="fm-key">title</dt><dd class="fm-val">Structured Document</dd><dt class="fm-key">date</dt><dd class="fm-val">2026-12-01</dd><dt class="fm-key">tags</dt><dd class="fm-val"><span class="fm-tags"><span class="fm-tag">rust</span><span class="fm-tag">tauri</span><span class="fm-tag">markdown</span></span></dd><dt class="fm-key">authors</dt><dd class="fm-val"><span class="fm-tags"><span class="fm-tag">Alice</span><span class="fm-tag">Bob</span></span></dd></dl></aside>
+<h1 data-sourcepos="10:1-10:21"><a href="#structured-document" aria-hidden="true" class="anchor" id="structured-document"></a>Structured Document</h1>
+<p data-sourcepos="12:1-12:12">A GFM table:</p>
+<table data-sourcepos="14:1-17:21">
+<thead>
+<tr data-sourcepos="14:1-14:28">
+<th data-sourcepos="14:2-14:10" align="left">Feature</th>
+<th data-sourcepos="14:12-14:19" align="center">Engine</th>
+<th data-sourcepos="14:21-14:27" align="right">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr data-sourcepos="16:1-16:29">
+<td data-sourcepos="16:2-16:13" align="left">CommonMark</td>
+<td data-sourcepos="16:15-16:24" align="center"><code>comrak</code></td>
+<td data-sourcepos="16:26-16:28" align="right">1</td>
+</tr>
+<tr data-sourcepos="17:1-17:21">
+<td data-sourcepos="17:2-17:8" align="left">Maths</td>
+<td data-sourcepos="17:10-17:16" align="center">KaTeX</td>
+<td data-sourcepos="17:18-17:20" align="right">2</td>
+</tr>
+</tbody>
+</table>
+<p data-sourcepos="19:1-19:10">Task list:</p>
+<ul data-sourcepos="21:1-23:0">
+<li data-sourcepos="21:1-21:12"><input type="checkbox" checked="" disabled="" /> Tables</li>
+<li data-sourcepos="22:1-23:0"><input type="checkbox" disabled="" /> Custom blocks</li>
+</ul>
+<p data-sourcepos="24:1-24:28">A footnote reference.<sup class="footnote-ref"><a href="#fn-note" id="fnref-note" data-footnote-ref>1</a></sup></p>
+<blockquote data-sourcepos="26:1-29:8">
+<p data-sourcepos="26:3-26:42">A regular blockquote with a nested list.</p>
+<ol data-sourcepos="28:3-29:8">
+<li data-sourcepos="28:3-28:8">One</li>
+<li data-sourcepos="29:3-29:8">Two</li>
+</ol>
+</blockquote>
+<p data-sourcepos="31:1-31:20">Raw HTML is allowed:</p>
+<details>
+<summary>More</summary>
+<p data-sourcepos="36:1-36:39">Hidden <strong>Markdown</strong> is not parsed here.</p>
+</details>
+<div class="custom-box">Raw block content.</div>
+<p data-sourcepos="42:1-42:51">An inline <span class="badge">badge</span> element.</p>
+<section data-sourcepos="44:1-44:62" class="footnotes" data-footnotes>
+<ol>
+<li data-sourcepos="44:1-44:62" id="fn-note">
+<p data-sourcepos="44:10-44:62">Footnote text with <span class="mdlab-math mdlab-math-inline" data-math-id="0" data-math-display="inline" data-math-tex="e^{i\pi} + 1 = 0">e^{i\pi} + 1 = 0</span>. <a href="#fnref-note" class="footnote-backref" data-footnote-backref data-footnote-backref-idx="1" aria-label="Back to reference 1">↩</a></p>
+</li>
+</ol>
+</section>

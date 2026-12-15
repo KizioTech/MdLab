@@ -5,30 +5,8 @@ use markdownlab_lib::export::{export_single_document, ExportSingleRequest};
 use markdownlab_lib::fs::tree::scan_project_folder;
 use markdownlab_lib::render::render_markdown;
 
-fn canonicalize_html(s: &str) -> String {
-    let normalized = s.replace("\r\n", "\n");
-    let mut out = String::with_capacity(normalized.len());
-    let mut cursor = 0;
-
-    while let Some(rel) = normalized[cursor..].find("<pre ") {
-        let start = cursor + rel;
-        out.push_str(&normalized[cursor..start]);
-        if let Some(end_rel) = normalized[start..].find('>') {
-            let tag = &normalized[start + 5..start + end_rel];
-            let mut attrs: Vec<&str> = tag.split_whitespace().collect();
-            attrs.sort_unstable();
-            out.push_str("<pre ");
-            out.push_str(&attrs.join(" "));
-            out.push('>');
-            cursor = start + end_rel + 1;
-        } else {
-            out.push_str(&normalized[start..]);
-            return out;
-        }
-    }
-    out.push_str(&normalized[cursor..]);
-    out
-}
+mod common;
+use common::canonicalize_html;
 
 #[test]
 fn sample_md_matches_golden_html() {
