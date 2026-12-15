@@ -1511,6 +1511,38 @@ body,
   margin-bottom: 4px;
 }
 
+.callout-title-text {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+details.callout > summary.callout-title {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+details.callout > summary.callout-title::-webkit-details-marker {
+  display: none;
+}
+
+details.callout > summary.callout-title::before {
+  content: "▸";
+  font-size: 11px;
+  transition: transform 0.14s ease;
+}
+
+details.callout[open] > summary.callout-title::before {
+  transform: rotate(90deg);
+}
+
+details.callout:not([open]) > summary.callout-title {
+  margin-bottom: 0;
+}
+
 .callout-body > :first-child {
   margin-top: 0;
 }
@@ -1525,19 +1557,33 @@ body,
   --callout-bg: var(--callout-note-bg);
 }
 
-.callout-tip {
+.callout-definition {
+  --callout-color: #0284c7;
+  --callout-bg: rgba(2, 132, 199, 0.09);
+}
+
+.callout-tip,
+.callout-example,
+.callout-solution {
   --callout-color: var(--callout-tip-color);
   --callout-bg: var(--callout-tip-bg);
 }
 
-.callout-important {
+.callout-important,
+.callout-theorem {
   --callout-color: var(--callout-important-color);
   --callout-bg: var(--callout-important-bg);
 }
 
-.callout-warning {
+.callout-warning,
+.callout-question {
   --callout-color: var(--callout-warning-color);
   --callout-bg: var(--callout-warning-bg);
+}
+
+.callout-proof {
+  --callout-color: #64748b;
+  --callout-bg: rgba(100, 116, 139, 0.09);
 }
 
 .callout-caution {

@@ -5,10 +5,11 @@ pub mod math;
 mod normalize;
 
 use comrak::nodes::{AstNode, NodeValue};
-use comrak::{format_html, parse_document, Anchorizer, Arena, Options};
+use comrak::{parse_document, Anchorizer, Arena, Options};
 use serde::{Deserialize, Serialize};
 
-use crate::callouts::transform_callouts;
+use crate::callouts::{format_html_with_callouts, prepare_callouts_in_ast};
+pub use crate::callouts::{default_callouts, CalloutDefinition};
 use crate::frontmatter::{parse_yaml_front_matter, render_front_matter_card, FrontMatterEntry};
 use crate::math::{extract_math_segments, restore_math_placeholders, MathSegment};
 use crate::normalize::normalize_pre_attributes;
@@ -50,7 +51,7 @@ pub enum MathOutputMode {
 /// Rendering options shared by the editor and build tooling.
 ///
 /// The defaults reproduce MarkdownLab's original rendering behaviour exactly.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RenderOptions {
     /// Pass raw HTML through instead of escaping it.
@@ -59,6 +60,8 @@ pub struct RenderOptions {
     pub emit_source_positions: bool,
     /// Placeholder mode for the editor, or finished HTML for build output.
     pub math_output: MathOutputMode,
+    /// Configurable list of blockquote callout definitions (`> [!TAG]`).
+    pub callouts: Vec<CalloutDefinition>,
 }
 
 impl Default for RenderOptions {
@@ -67,6 +70,7 @@ impl Default for RenderOptions {
             allow_raw_html: true,
             emit_source_positions: true,
             math_output: MathOutputMode::Placeholder,
+            callouts: default_callouts(),
         }
     }
 }
@@ -82,6 +86,7 @@ impl RenderOptions {
             allow_raw_html: false,
             emit_source_positions: false,
             math_output: MathOutputMode::Html,
+            callouts: default_callouts(),
         }
     }
 }
@@ -128,13 +133,13 @@ pub fn render_markdown_with_options(
     let front_matter = extract_front_matter(root);
     let toc = extract_toc(root);
 
-    let mut raw_html_bytes = Vec::new();
-    format_html(root, &comrak_options, &mut raw_html_bytes)?;
-    let raw_html = String::from_utf8_lossy(&raw_html_bytes);
+    let callout_meta = prepare_callouts_in_ast(&arena, root, &options.callouts, &comrak_options)?;
+
+    let mut raw_html = String::new();
+    format_html_with_callouts(root, &comrak_options, callout_meta, &mut raw_html)?;
     let raw_html = normalize_pre_attributes(&raw_html);
 
-    let with_callouts = transform_callouts(&raw_html);
-    let with_math = restore_math_placeholders(&with_callouts, &extracted.segments);
+    let with_math = restore_math_placeholders(&raw_html, &extracted.segments);
     let fm_card = render_front_matter_card(&front_matter);
     let html = if fm_card.is_empty() {
         with_math
@@ -310,5 +315,86 @@ mod tests {
         let res = render_markdown_with_options("# No math\n", &options)
             .expect("documents without math need no engine");
         assert!(res.html.contains("<h1"));
+    }
+
+    #[test]
+    fn renders_new_academic_callout_types_and_optional_titles() {
+        let md = "\
+> [!DEFINITION] The derivative
+> $f'(x) = \\lim_{h \\to 0} \\frac{f(x+h)-f(x)}{h}$
+
+> [!THEOREM] The $n$-th **Power Rule**
+> $\\frac{d}{dx}x^n = n x^{n-1}$.
+
+> [!PROOF]
+> Expand $(x+h)^n$.
+
+> [!EXAMPLE]
+> Differentiate $x^3$.
+";
+        let res = render_markdown(md).expect("render should succeed");
+        assert!(res.html.contains("class=\"callout callout-definition\""));
+        assert!(res.html.contains("<span class=\"callout-badge\">Definition</span><span class=\"callout-title-text\">The derivative</span>"));
+        assert!(res.html.contains("class=\"callout callout-theorem\""));
+        assert!(res.html.contains("<strong>Power Rule</strong>"));
+        assert!(res.html.contains("data-math-tex=\"n\""));
+        assert!(res.html.contains("class=\"callout callout-proof\""));
+        assert!(res.html.contains("class=\"callout callout-example\""));
+    }
+
+    #[test]
+    fn renders_solution_following_question_as_collapsed_toggle_only_when_adjacent() {
+        let adjacent = "\
+> [!QUESTION]
+> Differentiate $g(x) = 5x^2 + 7x$.
+
+> [!SOLUTION] Step-by-step
+> $g'(x) = 10x + 7$.
+";
+        let res = render_markdown(adjacent).expect("render should succeed");
+        assert!(res.html.contains("<div class=\"callout callout-question\""));
+        assert!(res.html.contains("<details class=\"callout callout-solution\""));
+        assert!(!res.html.contains("<details class=\"callout callout-solution\" open"));
+        assert!(res.html.contains("<summary class=\"callout-title\"><span class=\"callout-badge\">Solution</span><span class=\"callout-title-text\">Step-by-step</span></summary>"));
+
+        let separated = "\
+> [!QUESTION]
+> Question 1.
+
+A paragraph in between.
+
+> [!SOLUTION]
+> Standalone solution.
+";
+        let res_sep = render_markdown(separated).expect("render should succeed");
+        assert!(!res_sep.html.contains("<details class=\"callout callout-solution\""));
+        assert!(res_sep.html.contains("<div class=\"callout callout-solution\""));
+    }
+
+    #[test]
+    fn callout_list_is_configurable_and_handles_nested_content() {
+        let md = "\
+> [!NOTE]
+> Not enabled in custom config.
+
+> [!CLAIM] Main claim
+> - First item with $x^2$
+> - Second item
+>
+> > [!NOTE]
+> > Nested quote stays regular blockquote when NOTE disabled.
+";
+        let options = RenderOptions {
+            callouts: vec![CalloutDefinition::new("CLAIM", "claim", "Claim")],
+            allow_raw_html: false,
+            ..RenderOptions::default()
+        };
+        let res = render_markdown_with_options(md, &options).expect("render should succeed");
+        assert!(!res.html.contains("callout-note"));
+        assert!(res.html.contains("<blockquote"));
+        assert!(res.html.contains("class=\"callout callout-claim\""));
+        assert!(res.html.contains("<span class=\"callout-badge\">Claim</span><span class=\"callout-title-text\">Main claim</span>"));
+        assert!(res.html.contains("<ul"));
+        assert!(res.html.contains("data-math-tex=\"x^2\""));
     }
 }

@@ -91,11 +91,19 @@ body {
   border-left: 4px solid var(--accent);
   background: rgba(37, 99, 235, 0.08);
 }
-.callout-title { font-size: 12px; font-weight: 700; text-transform: uppercase; margin-bottom: 4px; }
-.callout-warning { border-left-color: #d97706; background: rgba(217,119,6,0.1); }
+.callout-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; margin-bottom: 4px; }
+.callout-title-text { text-transform: none; font-weight: 600; font-size: 13.5px; color: var(--text); }
+details.callout > summary.callout-title { cursor: pointer; list-style: none; }
+details.callout > summary.callout-title::-webkit-details-marker { display: none; }
+details.callout > summary.callout-title::before { content: "▸"; font-size: 11px; }
+details.callout[open] > summary.callout-title::before { content: "▾"; }
+details.callout:not([open]) > summary.callout-title { margin-bottom: 0; }
+.callout-warning, .callout-question { border-left-color: #d97706; background: rgba(217,119,6,0.1); }
 .callout-caution { border-left-color: #dc2626; background: rgba(220,38,38,0.1); }
-.callout-tip { border-left-color: #059669; background: rgba(5,150,105,0.1); }
-.callout-important { border-left-color: #7c3aed; background: rgba(124,58,237,0.1); }
+.callout-tip, .callout-example, .callout-solution { border-left-color: #059669; background: rgba(5,150,105,0.1); }
+.callout-important, .callout-theorem { border-left-color: #7c3aed; background: rgba(124,58,237,0.1); }
+.callout-definition { border-left-color: #0284c7; background: rgba(2,132,199,0.09); }
+.callout-proof { border-left-color: #64748b; background: rgba(100,116,139,0.09); }
 .mdlab-math-display { display: block; text-align: center; margin: 1em 0; }
 .katex-html { display: none; }
 .mdlab-table-toolbar, .preview-insert-table-btn { display: none !important; }
