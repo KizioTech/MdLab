@@ -12,6 +12,7 @@
 | [walkdir](https://github.com/BurntSushi/walkdir) | Fast recursive directory traversal | Unlicense / MIT |
 | [notify](https://github.com/notify-rs/notify) | Cross-platform filesystem event watcher | CC0-1.0 |
 | [serde](https://serde.rs/) & [serde_json](https://github.com/serde-rs/json) | Serialization framework | MIT / Apache-2.0 |
+| [yaml_serde](https://github.com/dtolnay/serde-yaml) / YAML & [jsonschema](https://github.com/Stranger6667/jsonschema) | Typed front matter, structured block parsing, and JSON Schema validation | MIT / Apache-2.0 |
 | [thiserror](https://github.com/dtolnay/thiserror) | Ergonomic error derivation | MIT / Apache-2.0 |
 | [sha2](https://github.com/RustCrypto/hashes) | SHA-256 content hashing for native TeX SVG caching | MIT / Apache-2.0 |
 | [dirs](https://github.com/dirs-dev/dirs-rs) | OS config and cache directory discovery | MIT / Apache-2.0 |

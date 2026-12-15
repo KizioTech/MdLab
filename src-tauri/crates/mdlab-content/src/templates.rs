@@ -114,7 +114,9 @@ pub fn slugify(input: &str) -> String {
 }
 
 /// Resolves the project's front matter schema text (`schemas/frontmatter.schema.json` or bundled).
-pub fn resolve_frontmatter_schema_text(project_root: Option<&Path>) -> Result<Option<String>, std::io::Error> {
+pub fn resolve_frontmatter_schema_text(
+    project_root: Option<&Path>,
+) -> Result<Option<String>, std::io::Error> {
     let Some(root) = project_root else {
         return Ok(None);
     };
@@ -188,7 +190,9 @@ pub fn collect_existing_document_ids(project_root: &Path) -> HashSet<String> {
             .path()
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "mdx"));
+            .is_some_and(|ext| {
+                matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "mdx")
+            });
         if !is_md {
             continue;
         }
@@ -245,7 +249,10 @@ pub fn scaffold_document(
         .filter(|s| s.chars().count() >= 10)
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| {
-            let candidate = format!("{} for {}.", template.default_description_prefix, title_clean);
+            let candidate = format!(
+                "{} for {}.",
+                template.default_description_prefix, title_clean
+            );
             if candidate.chars().count() >= 10 {
                 candidate
             } else {
@@ -284,8 +291,9 @@ pub fn scaffold_document(
         description,
     };
 
-    let yaml = yaml_serde::to_string(&fm)
-        .map_err(|e| TemplateError::ValidationFailed(vec![format!("YAML serialization failed: {e}")]))?;
+    let yaml = yaml_serde::to_string(&fm).map_err(|e| {
+        TemplateError::ValidationFailed(vec![format!("YAML serialization failed: {e}")])
+    })?;
     let yaml_clean = yaml.trim_start_matches("---\n").trim_end();
 
     let body = template
@@ -296,11 +304,8 @@ pub fn scaffold_document(
     let content = format!("---\n{yaml_clean}\n---\n\n{body}\n");
 
     let custom_schema = resolve_frontmatter_schema_text(project_root)?;
-    let fm_issues = validate_front_matter_with_schema(
-        &content,
-        Some(&existing_ids),
-        custom_schema.as_deref(),
-    );
+    let fm_issues =
+        validate_front_matter_with_schema(&content, Some(&existing_ids), custom_schema.as_deref());
     if !fm_issues.is_empty() {
         return Err(TemplateError::ValidationFailed(
             fm_issues.into_iter().map(|i| i.to_string()).collect(),
@@ -448,14 +453,18 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("mdlab_tpl_{name}_{}_{}", std::process::id(), nanos));
+        let dir =
+            std::env::temp_dir().join(format!("mdlab_tpl_{name}_{}_{}", std::process::id(), nanos));
         std::fs::create_dir_all(&dir).expect("create temp dir");
         dir
     }
 
     #[test]
     fn generates_url_safe_slugs() {
-        assert_eq!(slugify("Chain Rule & Derivatives!"), "chain-rule-derivatives");
+        assert_eq!(
+            slugify("Chain Rule & Derivatives!"),
+            "chain-rule-derivatives"
+        );
         assert_eq!(slugify("  ---Hello   World 2--- "), "hello-world-2");
         assert_eq!(slugify("$$$"), "untitled");
     }

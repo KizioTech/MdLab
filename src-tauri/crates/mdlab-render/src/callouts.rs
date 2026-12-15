@@ -229,9 +229,15 @@ fn render_callout_node<'a>(
             meta.badge_title
         )?;
         if let Some(ref title_html) = meta.custom_title_html {
-            write!(context, "<span class=\"callout-title-text\">{title_html}</span>")?;
+            write!(
+                context,
+                "<span class=\"callout-title-text\">{title_html}</span>"
+            )?;
         }
-        write!(context, "</{title_tag}><div class=\"callout-body\">{BODY_TRIM_MARKER}")?;
+        write!(
+            context,
+            "</{title_tag}><div class=\"callout-body\">{BODY_TRIM_MARKER}"
+        )?;
     } else {
         context.cr()?;
         writeln!(context, "</div></{wrapper_tag}>")?;
@@ -661,17 +667,29 @@ mod tests {
 
     #[test]
     fn strips_tag_with_leading_spaces_or_colon_separator() {
-        let md_spaces = ">  [!Definition] Continuity\n> A function is continuous if limits match.\n";
-        let rendered_spaces = crate::render_markdown(md_spaces).expect("render with leading spaces");
-        assert!(rendered_spaces.html.contains("class=\"callout callout-definition\""));
-        assert!(rendered_spaces.html.contains("<span class=\"callout-badge\">Definition</span>"));
-        assert!(rendered_spaces.html.contains("<span class=\"callout-title-text\">Continuity</span>"));
+        let md_spaces =
+            ">  [!Definition] Continuity\n> A function is continuous if limits match.\n";
+        let rendered_spaces =
+            crate::render_markdown(md_spaces).expect("render with leading spaces");
+        assert!(rendered_spaces
+            .html
+            .contains("class=\"callout callout-definition\""));
+        assert!(rendered_spaces
+            .html
+            .contains("<span class=\"callout-badge\">Definition</span>"));
+        assert!(rendered_spaces
+            .html
+            .contains("<span class=\"callout-title-text\">Continuity</span>"));
         assert!(!rendered_spaces.html.contains("[!Definition]"));
 
         let md_colon = "> [!Definition]: Continuity of functions\n> Body.\n";
         let rendered_colon = crate::render_markdown(md_colon).expect("render with colon");
-        assert!(rendered_colon.html.contains("class=\"callout callout-definition\""));
-        assert!(rendered_colon.html.contains("<span class=\"callout-title-text\">Continuity of functions</span>"));
+        assert!(rendered_colon
+            .html
+            .contains("class=\"callout callout-definition\""));
+        assert!(rendered_colon
+            .html
+            .contains("<span class=\"callout-title-text\">Continuity of functions</span>"));
         assert!(!rendered_colon.html.contains("[!Definition]"));
     }
 }

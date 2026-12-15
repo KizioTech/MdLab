@@ -1,7 +1,7 @@
 {
   "name": "markdownlab",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Cross-platform offline-first Markdown editor, reader, LaTeX math, and export workspace",
   "author": "KizioTech - Josophat Makawa",
   "license": "MIT",

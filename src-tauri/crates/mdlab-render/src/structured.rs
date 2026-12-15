@@ -11,8 +11,8 @@ use serde_json::{Map, Value};
 
 use crate::error::RenderError;
 use crate::math::{
-    escape_html, extract_math_segments_with_offset, is_math_placeholder,
-    is_math_placeholder_open, MathSegment,
+    escape_html, extract_math_segments_with_offset, is_math_placeholder, is_math_placeholder_open,
+    MathSegment,
 };
 
 const DEFAULT_QUIZ_SCHEMA: &str = include_str!("../../../../schemas/quiz.schema.json");
@@ -36,10 +36,7 @@ impl StructuredBlockConfig {
     }
 
     /// Loads a structured block schema from a JSON Schema file on disk.
-    pub fn from_schema_file(
-        language: impl Into<String>,
-        path: &Path,
-    ) -> Result<Self, RenderError> {
+    pub fn from_schema_file(language: impl Into<String>, path: &Path) -> Result<Self, RenderError> {
         let schema_json = std::fs::read_to_string(path)?;
         Ok(Self {
             language: language.into(),
@@ -210,17 +207,18 @@ fn render_structured_block(
 
     let value = parsed_value.unwrap_or_else(|| Value::Object(Map::new()));
     let seg_start = math_segments.len();
-    let rendered = if lang == "quiz" || (value.get("question").is_some() && value.get("type").is_some()) {
-        render_quiz_block(&value, sourcepos_attr, comrak_options, math_segments)?
-    } else {
-        render_generic_structured_block(
-            lang,
-            &value,
-            sourcepos_attr,
-            comrak_options,
-            math_segments,
-        )?
-    };
+    let rendered =
+        if lang == "quiz" || (value.get("question").is_some() && value.get("type").is_some()) {
+            render_quiz_block(&value, sourcepos_attr, comrak_options, math_segments)?
+        } else {
+            render_generic_structured_block(
+                lang,
+                &value,
+                sourcepos_attr,
+                comrak_options,
+                math_segments,
+            )?
+        };
     for seg in &mut math_segments[seg_start..] {
         seg.line = line.max(1);
     }
@@ -263,9 +261,7 @@ fn collect_quiz_semantic_errors(
         if q_type == "single-choice" {
             if let Some(ans) = obj.get("answer").and_then(Value::as_i64) {
                 if ans < 1 || (ans as usize) > len {
-                    errors.push(format!(
-                        "answer: answer {ans} is outside the {len} options"
-                    ));
+                    errors.push(format!("answer: answer {ans} is outside the {len} options"));
                 }
             }
         } else if q_type == "multiple-select" {
@@ -273,9 +269,8 @@ fn collect_quiz_semantic_errors(
                 for item in answers {
                     if let Some(ans) = item.as_i64() {
                         if ans < 1 || (ans as usize) > len {
-                            errors.push(format!(
-                                "answer: answer {ans} is outside the {len} options"
-                            ));
+                            errors
+                                .push(format!("answer: answer {ans} is outside the {len} options"));
                         }
                     }
                 }
@@ -358,7 +353,11 @@ fn render_quiz_block(
     }
     if let Some(points) = obj.and_then(|o| o.get("points")).and_then(Value::as_f64) {
         let pts = if points.fract() == 0.0 {
-            format!("{} pt{}", points as i64, if points as i64 == 1 { "" } else { "s" })
+            format!(
+                "{} pt{}",
+                points as i64,
+                if points as i64 == 1 { "" } else { "s" }
+            )
         } else {
             format!("{points} pts")
         };
@@ -495,7 +494,10 @@ fn format_quiz_answer(value: &Value, q_type: &str) -> Option<String> {
                 .and_then(Value::as_str)
                 .map(|u| format!(" {}", escape_html(u)))
                 .unwrap_or_default();
-            Some(format!("<code>{}</code>{unit}", escape_html(&num.to_string())))
+            Some(format!(
+                "<code>{}</code>{unit}",
+                escape_html(&num.to_string())
+            ))
         }
         "short-text" => {
             let accepted = obj.get("accepted")?.as_array()?;
@@ -524,7 +526,11 @@ fn render_generic_structured_block(
         "<div class=\"mdlab-structured-block mdlab-structured-{escaped_lang}\"{sourcepos_attr}>\
          <div class=\"mdlab-structured-header\">{escaped_lang}</div>"
     );
-    out.push_str(&render_structured_value(value, comrak_options, math_segments)?);
+    out.push_str(&render_structured_value(
+        value,
+        comrak_options,
+        math_segments,
+    )?);
     out.push_str("</div>");
     Ok(out)
 }
@@ -551,7 +557,11 @@ fn render_structured_value(
             let mut out = String::from("<ul class=\"mdlab-structured-list\">");
             for item in items {
                 out.push_str("<li>");
-                out.push_str(&render_structured_value(item, comrak_options, math_segments)?);
+                out.push_str(&render_structured_value(
+                    item,
+                    comrak_options,
+                    math_segments,
+                )?);
                 out.push_str("</li>");
             }
             out.push_str("</ul>");
@@ -591,7 +601,10 @@ fn render_fragment(
     let raw = String::from_utf8_lossy(&bytes);
     let trimmed = raw.trim();
     if inline_only {
-        if let Some(inner) = trimmed.strip_prefix("<p>").and_then(|s| s.strip_suffix("</p>")) {
+        if let Some(inner) = trimmed
+            .strip_prefix("<p>")
+            .and_then(|s| s.strip_suffix("</p>"))
+        {
             if !inner.contains("</p>") {
                 return Ok(inner.to_owned());
             }

@@ -11,14 +11,12 @@ use comrak::nodes::{AstNode, NodeValue};
 use comrak::{parse_document, Anchorizer, Arena, Options};
 use serde::{Deserialize, Serialize};
 
-use crate::callouts::{format_html_with_custom_nodes, prepare_callouts_in_ast};
 pub use crate::callouts::{default_callouts, CalloutDefinition};
+use crate::callouts::{format_html_with_custom_nodes, prepare_callouts_in_ast};
 use crate::frontmatter::{parse_yaml_front_matter, render_front_matter_card, FrontMatterEntry};
 use crate::math::{extract_math_segments, restore_math_placeholders, MathSegment};
 use crate::math_engine::restore_math_html;
-pub use crate::math_engine::{
-    MathEngineConfig, MathEngineOutput, MathHtmlEngine, MathRenderIssue,
-};
+pub use crate::math_engine::{MathEngineConfig, MathEngineOutput, MathHtmlEngine, MathRenderIssue};
 use crate::normalize::normalize_pre_attributes;
 use crate::raw_html::{find_raw_html_hits, to_warnings};
 pub use crate::raw_html::{sanitize_html, RawHtmlPolicy, RawHtmlWarning};
@@ -475,8 +473,12 @@ mod tests {
 ";
         let res = render_markdown(adjacent).expect("render should succeed");
         assert!(res.html.contains("<div class=\"callout callout-question\""));
-        assert!(res.html.contains("<details class=\"callout callout-solution\""));
-        assert!(!res.html.contains("<details class=\"callout callout-solution\" open"));
+        assert!(res
+            .html
+            .contains("<details class=\"callout callout-solution\""));
+        assert!(!res
+            .html
+            .contains("<details class=\"callout callout-solution\" open"));
         assert!(res.html.contains("<summary class=\"callout-title\"><span class=\"callout-badge\">Solution</span><span class=\"callout-title-text\">Step-by-step</span></summary>"));
 
         let separated = "\
@@ -489,8 +491,12 @@ A paragraph in between.
 > Standalone solution.
 ";
         let res_sep = render_markdown(separated).expect("render should succeed");
-        assert!(!res_sep.html.contains("<details class=\"callout callout-solution\""));
-        assert!(res_sep.html.contains("<div class=\"callout callout-solution\""));
+        assert!(!res_sep
+            .html
+            .contains("<details class=\"callout callout-solution\""));
+        assert!(res_sep
+            .html
+            .contains("<div class=\"callout callout-solution\""));
     }
 
     #[test]
@@ -546,7 +552,11 @@ explanation: |
             ..RenderOptions::default()
         };
         let res = render_markdown_with_options(md, &options).expect("render should succeed");
-        assert!(res.structured_issues.is_empty(), "{:?}", res.structured_issues);
+        assert!(
+            res.structured_issues.is_empty(),
+            "{:?}",
+            res.structured_issues
+        );
         assert!(res.html.contains("class=\"mdlab-quiz\""));
         assert!(res.html.contains("data-quiz-id=\"diff-power-rule-1\""));
         assert!(res.html.contains("data-quiz-type=\"single-choice\""));
@@ -610,7 +620,9 @@ front: Missing back field
             ..RenderOptions::default()
         };
         let res = render_markdown_with_options(md, &options).expect("render should succeed");
-        assert!(res.html.contains("class=\"mdlab-structured-block mdlab-structured-flashcard\""));
+        assert!(res
+            .html
+            .contains("class=\"mdlab-structured-block mdlab-structured-flashcard\""));
         assert!(res.html.contains("data-math-tex=\"\\sin x\""));
         assert!(res.html.contains("data-math-tex=\"\\cos x\""));
         assert_eq!(res.structured_issues.len(), 1);
@@ -689,8 +701,8 @@ front: Missing back field
             math_engine: Some(MathEngineConfig::mathjax_node()),
             ..RenderOptions::publishing()
         };
-        let mathjax_res = render_markdown_with_options(md, &mathjax_opts)
-            .expect("mathjax HTML render succeeds");
+        let mathjax_res =
+            render_markdown_with_options(md, &mathjax_opts).expect("mathjax HTML render succeeds");
         assert!(mathjax_res.html.contains("<svg"));
         assert_eq!(mathjax_res.math_issues.len(), 1);
         assert_eq!(mathjax_res.math_issues[0].line, 5);
@@ -747,6 +759,8 @@ front: Missing back field
         assert!(html_res.html.contains("<math>ok</math>"));
         assert_eq!(html_res.math_issues.len(), 1);
         assert_eq!(html_res.math_issues[0].line, 3);
-        assert!(html_res.html.contains("Math error (line 3): unsupported macro"));
+        assert!(html_res
+            .html
+            .contains("Math error (line 3): unsupported macro"));
     }
 }

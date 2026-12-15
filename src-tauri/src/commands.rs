@@ -605,9 +605,7 @@ pub fn open_settings_folder() -> Result<(), AppError> {
 pub fn open_folder_in_file_manager(path: String) -> Result<(), AppError> {
     let folder = PathBuf::from(&path);
     if !folder.is_dir() {
-        return Err(AppError::InvalidPath(format!(
-            "Folder not found: {path}"
-        )));
+        return Err(AppError::InvalidPath(format!("Folder not found: {path}")));
     }
     open_in_file_manager(&folder)
 }

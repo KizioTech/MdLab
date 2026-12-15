@@ -1,6 +1,6 @@
 [package]
 name = "mdlab-content"
-version = "0.2.0"
+version = "0.3.0"
 description = "Structured Markdown front matter parsing and validation for MarkdownLab"
 authors = ["KizioTech - Josophat Makawa <makawacean6@gmail.com>"]
 license = "MIT"

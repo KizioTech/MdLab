@@ -153,10 +153,7 @@ pub fn sanitize_html(html: &str) -> String {
         if BLOCKED_TAGS_WITH_BODY.contains(&tag_name.as_str()) {
             if !is_closing {
                 let close_pat = format!("</{tag_name}");
-                if let Some(close_rel) = html[tag_end + 1..]
-                    .to_ascii_lowercase()
-                    .find(&close_pat)
-                {
+                if let Some(close_rel) = html[tag_end + 1..].to_ascii_lowercase().find(&close_pat) {
                     let after_close = tag_end + 1 + close_rel;
                     if let Some(close_gt) = html[after_close..].find('>') {
                         cursor = after_close + close_gt + 1;

@@ -230,8 +230,9 @@ fn run_json_command(
     working_dir: Option<&Path>,
     segments: &[MathSegment],
 ) -> Result<Vec<MathEngineOutput>, RenderError> {
-    let payload = serde_json::to_vec(&BatchRequest { items: segments })
-        .map_err(|e| RenderError::MathEngineFailed(format!("failed to serialize math input: {e}")))?;
+    let payload = serde_json::to_vec(&BatchRequest { items: segments }).map_err(|e| {
+        RenderError::MathEngineFailed(format!("failed to serialize math input: {e}"))
+    })?;
 
     let mut cmd = Command::new(program);
     cmd.args(args)
@@ -265,9 +266,8 @@ fn run_json_command(
         )));
     }
 
-    let parsed: BatchResponse = serde_json::from_slice(&output.stdout).map_err(|e| {
-        RenderError::MathEngineFailed(format!("invalid JSON from {program}: {e}"))
-    })?;
+    let parsed: BatchResponse = serde_json::from_slice(&output.stdout)
+        .map_err(|e| RenderError::MathEngineFailed(format!("invalid JSON from {program}: {e}")))?;
     Ok(parsed.results)
 }
 

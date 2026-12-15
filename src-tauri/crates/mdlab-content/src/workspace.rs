@@ -164,9 +164,7 @@ pub fn validate_workspace(
     let mut docs = Vec::with_capacity(files.len());
     for abs_path in files {
         let source = std::fs::read_to_string(&abs_path)?;
-        let rel = abs_path
-            .strip_prefix(&workspace_root)
-            .unwrap_or(&abs_path);
+        let rel = abs_path.strip_prefix(&workspace_root).unwrap_or(&abs_path);
         let rel_path = normalize_rel_path(rel);
         let doc_id = extract_front_matter_id(&source);
 
@@ -286,7 +284,12 @@ pub fn validate_workspace(
         );
 
         // 5. Authoring lint rules
-        issues.extend(lint_ast(ast, &doc.source, &doc.rel_path, &options.lint_rules));
+        issues.extend(lint_ast(
+            ast,
+            &doc.source,
+            &doc.rel_path,
+            &options.lint_rules,
+        ));
     }
 
     let error_count = issues
@@ -728,7 +731,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("mdlab_ws_{name}_{}_{}", std::process::id(), nanos));
+        let dir =
+            std::env::temp_dir().join(format!("mdlab_ws_{name}_{}_{}", std::process::id(), nanos));
         std::fs::create_dir_all(&dir).expect("create temp workspace");
         dir
     }
@@ -751,7 +755,11 @@ mod tests {
         if content_dir.is_dir() {
             let report = validate_workspace(&content_dir, &WorkspaceValidationOptions::default())
                 .expect("validate samples/content");
-            assert_eq!(report.error_count, 0, "unexpected errors: {:?}", report.issues);
+            assert_eq!(
+                report.error_count, 0,
+                "unexpected errors: {:?}",
+                report.issues
+            );
             assert!(report.files_checked >= 2);
         }
 
@@ -808,18 +816,19 @@ mod tests {
             .issues
             .iter()
             .any(|i| i.kind == WorkspaceIssueKind::DuplicateDocumentId));
+        assert!(report.issues.iter().any(
+            |i| i.kind == WorkspaceIssueKind::MissingImage && i.message.contains("missing.png")
+        ));
         assert!(report
             .issues
             .iter()
-            .any(|i| i.kind == WorkspaceIssueKind::MissingImage && i.message.contains("missing.png")));
+            .any(|i| i.kind == WorkspaceIssueKind::BrokenInternalLink
+                && i.message.contains("nope.md")));
         assert!(report
             .issues
             .iter()
-            .any(|i| i.kind == WorkspaceIssueKind::BrokenInternalLink && i.message.contains("nope.md")));
-        assert!(report
-            .issues
-            .iter()
-            .any(|i| i.kind == WorkspaceIssueKind::BrokenInternalLink && i.message.contains("#no-such-heading")));
+            .any(|i| i.kind == WorkspaceIssueKind::BrokenInternalLink
+                && i.message.contains("#no-such-heading")));
         assert!(!report
             .issues
             .iter()
@@ -849,7 +858,8 @@ mod tests {
         let alt_issues = check_document_images(&md_no_alt, Some(&file_path), Some(&root), 1024);
         assert!(alt_issues
             .iter()
-            .any(|i| i.kind == WorkspaceIssueKind::ImageCheck && i.message.contains("missing alt text")));
+            .any(|i| i.kind == WorkspaceIssueKind::ImageCheck
+                && i.message.contains("missing alt text")));
 
         // 2. Relative path resolution (both `../../assets/small.png` and `/assets/small.png`)
         let md_rel = valid_doc(
@@ -860,12 +870,20 @@ mod tests {
         let rel_issues = check_document_images(&md_rel, Some(&file_path), Some(&root), 1024);
         assert!(rel_issues.is_empty(), "unexpected issues: {rel_issues:?}");
 
-        let resolved = resolve_local_target("../../assets/small.png", &root.join("notes/sub"), &root)
-            .expect("resolve relative");
-        assert_eq!(resolved, normalize_path_lexical(&root.join("assets/small.png")));
+        let resolved =
+            resolve_local_target("../../assets/small.png", &root.join("notes/sub"), &root)
+                .expect("resolve relative");
+        assert_eq!(
+            resolved,
+            normalize_path_lexical(&root.join("assets/small.png"))
+        );
 
         // 3. Large file warning
-        let md_large = valid_doc("large-img", "calculus", "![Large diagram](../../assets/large.png)\n");
+        let md_large = valid_doc(
+            "large-img",
+            "calculus",
+            "![Large diagram](../../assets/large.png)\n",
+        );
         let large_issues = check_document_images(&md_large, Some(&file_path), Some(&root), 1024);
         assert_eq!(large_issues.len(), 1);
         assert_eq!(large_issues[0].severity, Severity::Warning);
@@ -906,7 +924,11 @@ status: draft
             .filter(|i| i.kind == WorkspaceIssueKind::AuthoringLint)
             .map(|i| i.message.as_str())
             .collect();
-        assert_eq!(lint_msgs.len(), 4, "expected 4 lint warnings, got {lint_msgs:?}");
+        assert_eq!(
+            lint_msgs.len(),
+            4,
+            "expected 4 lint warnings, got {lint_msgs:?}"
+        );
 
         let opts_off = WorkspaceValidationOptions {
             lint_rules: LintRuleConfig::all_disabled(),

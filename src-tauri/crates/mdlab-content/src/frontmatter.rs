@@ -252,7 +252,10 @@ pub fn validate_front_matter_with_schema(
 pub(crate) fn extract_front_matter_id(source: &str) -> Option<String> {
     let yaml = extract_front_matter(source)?;
     let value = parse_yaml(yaml).ok()?;
-    value.get("id").and_then(Value::as_str).map(ToOwned::to_owned)
+    value
+        .get("id")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned)
 }
 
 fn parse_yaml(raw: &str) -> Result<Value, yaml_serde::Error> {

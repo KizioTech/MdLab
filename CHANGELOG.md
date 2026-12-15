@@ -1,5 +1,18 @@
 # Release Notes & Changelog
 
+## v0.3.0 — 2026-12-15
+
+Major structured-document authoring, shared rendering/validation library, CLI toolchain, and workspace workflow release for **MarkdownLab**.
+
+### Highlights
+- **Shared Rendering & Validation Crates + `mdlab` CLI:** Extracted Tauri-free `mdlab-render` (with `RenderOptions`, `RenderOptions::publishing()`, and typed `RenderError`) and `mdlab-content` plus the `mdlab` CLI (`mdlab validate`, `mdlab render`) so author previews match build-tool output byte-for-byte.
+- **Typed YAML Front Matter & JSON Schema Validation:** Added nested YAML front matter parsing (`yaml_serde`), validation against configurable project JSON Schemas (`schemas/frontmatter.schema.json`), and unknown-field error reporting with plain-language diagnostics.
+- **Academic Callouts & Structured Fenced Blocks:** Made callout definitions configurable and added `DEFINITION`, `THEOREM`, `PROOF`, `EXAMPLE`, `QUESTION`, and collapsible `SOLUTION` toggles (with optional same-line titles and framed header styling), plus schema-validated YAML `quiz` / structured fenced blocks (`schemas/quiz.schema.json`) with inline error cards and math rendering inside blocks.
+- **Raw HTML Policy & Math HTML Output Mode:** Added `allow` / `warn` / `reject` raw HTML policies with built-in sanitization, plus server/build-time `MathOutputMode::Html` rendering (KaTeX, MathJax, external engines) and line-numbered math error reporting.
+- **Workspace Validation, Authoring Lint & Image Checks:** Added cross-file validation (unique IDs, missing/oversized images, alt-text & relative/root-relative path resolution, broken internal links/anchors, quiz option ranges) alongside individually switchable authoring lint rules (`h1-in-body`, `skipped-heading-levels`, `missing-description`, `orphan-solution`) in Settings, live preview warnings, sidebar validation, and CLI.
+- **Project Stylesheets, Print Preview & Document Templates:** Added project-supplied preview/print stylesheets (`mdlab.json` or Settings), a **Print Preview** modal with equation-safe pagination, and **New Document from Template** (`Ctrl/Cmd+Shift+N`) with URL-safe slug generation and duplicate-ID checks.
+- **Editor, Outline & Workspace UX Improvements:** Added a toolbar **Align ▾** dropdown for aligning text, images, and `<figure>` + `<figcaption>` captions; fixed Outline (TOC) compression when many headings are present; and added workspace management controls (**Close Workspace**, **Reveal in File Manager**, file filter, **Collapse All**, and recent-workspace removal/clearing).
+
 ## v0.2.0 — 2026-12-06
 
 Major workflow, UI, image-handling, and packaging upgrade for **MarkdownLab**.

@@ -1,6 +1,6 @@
 [package]
 name = "mdlab-render"
-version = "0.2.0"
+version = "0.3.0"
 description = "Shared Markdown rendering library for MarkdownLab and its build tooling"
 authors = ["KizioTech - Josophat Makawa <makawacean6@gmail.com>"]
 license = "MIT"

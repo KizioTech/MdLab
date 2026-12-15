@@ -260,10 +260,16 @@ fn run_render(args: &[String]) -> ExitCode {
                 eprintln!("WARN {}", warn.message);
             }
             for issue in &res.math_issues {
-                eprintln!("WARN line {}: {} math error: {}", issue.line, issue.engine, issue.message);
+                eprintln!(
+                    "WARN line {}: {} math error: {}",
+                    issue.line, issue.engine, issue.message
+                );
             }
             for issue in &res.structured_issues {
-                eprintln!("ERROR line {}: {} block: {}", issue.line, issue.language, issue.message);
+                eprintln!(
+                    "ERROR line {}: {} block: {}",
+                    issue.line, issue.language, issue.message
+                );
             }
             print!("{}", res.html);
             if res.structured_issues.is_empty() && res.math_issues.is_empty() {

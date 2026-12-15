@@ -6,12 +6,13 @@ set -euo pipefail
 echo "1/4 Installing frontend dependencies..."
 npm ci
 
-echo "2/4 Running Rust formatting, Clippy, and unit/golden tests..."
+echo "2/4 Running frontend tests and Rust workspace checks..."
+npm test
 (
   cd src-tauri
-  cargo fmt --check
-  cargo clippy -- -D warnings
-  cargo test
+  cargo fmt --all -- --check
+  cargo clippy --workspace --all-targets -- -D warnings
+  cargo test --workspace
 )
 
 OS_NAME="$(uname -s)"

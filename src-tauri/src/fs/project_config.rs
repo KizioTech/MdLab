@@ -49,10 +49,16 @@ pub fn load_stylesheets(
 ) -> Result<LoadedStylesheets, AppError> {
     let manifest = load_project_manifest(project_root);
 
-    let preview_spec = non_empty(preview_override)
-        .or_else(|| manifest.as_ref().and_then(|m| non_empty(m.preview_css.as_deref())));
-    let print_spec = non_empty(print_override)
-        .or_else(|| manifest.as_ref().and_then(|m| non_empty(m.print_css.as_deref())));
+    let preview_spec = non_empty(preview_override).or_else(|| {
+        manifest
+            .as_ref()
+            .and_then(|m| non_empty(m.preview_css.as_deref()))
+    });
+    let print_spec = non_empty(print_override).or_else(|| {
+        manifest
+            .as_ref()
+            .and_then(|m| non_empty(m.print_css.as_deref()))
+    });
 
     let mut errors = Vec::new();
     let (preview_css, resolved_preview_path) =
@@ -100,7 +106,9 @@ fn read_optional_css(
     match std::fs::read_to_string(&path) {
         Ok(css) => (Some(css), Some(path_str)),
         Err(err) => {
-            errors.push(format!("Could not read {kind} stylesheet '{path_str}': {err}"));
+            errors.push(format!(
+                "Could not read {kind} stylesheet '{path_str}': {err}"
+            ));
             (None, Some(path_str))
         }
     }
@@ -117,14 +125,21 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("mdlab_css_test_{}_{}", std::process::id(), nanos));
+        let dir =
+            std::env::temp_dir().join(format!("mdlab_css_test_{}_{}", std::process::id(), nanos));
         std::fs::create_dir_all(dir.join("styles")).expect("create styles dir");
-        std::fs::write(dir.join("styles/preview.css"), ".markdown-body { color: navy; }")
-            .expect("write preview.css");
+        std::fs::write(
+            dir.join("styles/preview.css"),
+            ".markdown-body { color: navy; }",
+        )
+        .expect("write preview.css");
         std::fs::write(dir.join("styles/print.css"), "body { font-size: 11pt; }")
             .expect("write print.css");
-        std::fs::write(dir.join("styles/alt.css"), ".markdown-body { color: maroon; }")
-            .expect("write alt.css");
+        std::fs::write(
+            dir.join("styles/alt.css"),
+            ".markdown-body { color: maroon; }",
+        )
+        .expect("write alt.css");
         std::fs::write(
             dir.join("mdlab.json"),
             r#"{"previewCss":"styles/preview.css","printCss":"styles/print.css"}"#,

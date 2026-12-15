@@ -42,16 +42,22 @@ MarkdownLab works fully on its own. Two optional tools unlock extra features:
 ## Features
 
 - **Project Workspace & Multi-Tab Editing:**
-  - Open any folder as a project; collapsible, lazily-expanded file tree for `.md`, `.markdown`, and `.mdx` files (tested on 2,000-file trees).
+  - Open any folder as a project; collapsible, lazily-expanded file tree for `.md`, `.markdown`, and `.mdx` files (tested on 2,000-file trees) with live filename filtering, collapse-all, reveal in file manager, and **Close Workspace** controls.
   - Multi-tab bar preserving per-tab CodeMirror undo history, cursor position, and preview scroll offset.
-  - Fuzzy Quick Switcher (`Ctrl/Cmd+P`), recent projects switcher, session restore per project, atomic temp-file-and-rename saves, optional AutoSave, and external file-change reload prompts.
+  - Fuzzy Quick Switcher (`Ctrl/Cmd+P`), recent workspaces switcher & cleanup, session restore per project, atomic temp-file-and-rename saves, optional AutoSave, and external file-change reload prompts.
+  - **New Document from Template** (`Ctrl/Cmd+Shift+N`) scaffolding valid front matter for project-defined document types with URL-safe slug generation and duplicate-ID checks.
 - **View Modes & Formatting Ribbon:**
   - **Code**, **Split** (vertical or horizontal), and **Preview** modes with `data-sourcepos` bidirectional synced scrolling and adaptive live debounce.
-  - WordCraft/PdfCraft-inspired two-row top header, rounded document tabs, and grouped Markdown formatting toolbar.
-- **Faithful Offline Markdown Rendering:**
-  - CommonMark + GitHub Flavored Markdown (`comrak`): tables, task lists, strikethrough, autolinks, footnotes.
-  - Styled YAML front matter metadata card, clickable Outline / Table of Contents sidebar, GitHub-style callouts (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, `[!INFO]`), relative image/link resolution, syntax-highlighted code blocks (`highlight.js` + Copy button), and lazy-loaded **Mermaid** diagrams.
-  - Bundled [sample.md](sample.md) showcasing every supported feature.
+  - Two-row top command bar, rounded document tabs, and grouped Markdown formatting toolbar including interactive **Table / Link / Image / Code / Math** dialogs and an **Align ▾** control for text, images, and `<figure>` captions.
+- **Structured Document Authoring, Rendering & Validation:**
+  - CommonMark + GitHub Flavored Markdown (`comrak`) via the standalone `mdlab-render` library crate (`RenderOptions`, `RenderOptions::publishing()`, finished math HTML output, configurable raw HTML allow/warn/reject policies + sanitization).
+  - Typed YAML front matter with nested objects/lists validated against configurable project JSON Schemas (`schemas/frontmatter.schema.json`).
+  - Framed academic & technical callout boxes (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`, `INFO`, `DEFINITION`, `THEOREM`, `PROOF`, `EXAMPLE`, `QUESTION`, and collapsible `SOLUTION` toggles) with optional same-line titles.
+  - Schema-validated YAML fenced blocks (e.g. `quiz` via `schemas/quiz.schema.json`) rendering inline interactive previews or field-level validation errors, including LaTeX math inside blocks.
+  - Cross-file workspace validation, image alt-text/path/size checks, and individually switchable authoring lint rules (`h1-in-body`, `skipped-heading-levels`, `missing-description`, `orphan-solution`) exposed both in the editor and via the `mdlab` CLI (`mdlab validate` / `mdlab render`).
+  - Relative image/link resolution, `highlight.js` syntax highlighting with Copy buttons, lazy-loaded **Mermaid** diagrams, and bundled [sample.md](sample.md).
+- **Preview Stylesheets & Print Preview:**
+  - Load project-supplied preview and print CSS stylesheets (via `mdlab.json` or Settings) and inspect paginated output in **Print Preview** with equation-safe page breaks (`@media print` + `computePageBreaks`).
 - **Offline & Native LaTeX Math:**
   - Supports `$...$`, `$$...$$`, `\(...\)`, `\[...\]`, and environments such as `align`, `matrix`, and `cases`.
   - Three render modes in Settings (`Ctrl+,`): **Built-in** (bundled KaTeX or lazy MathJax 3), **Native TeX** (auto-detected `xelatex`/`latex`/`pdflatex` + `dvisvgm` with sandboxed `-no-shell-escape` execution and SHA-256 SVG cache), and **Auto** (per-expression fallback).
@@ -71,6 +77,7 @@ MarkdownLab works fully on its own. Two optional tools unlock extra features:
 | Shortcut | Action |
 | :--- | :--- |
 | `Ctrl/Cmd + N` | New blank tab |
+| `Ctrl/Cmd + Shift + N` | New document from template |
 | `Ctrl/Cmd + O` | Open file(s) |
 | `Ctrl/Cmd + Shift + O` | Open folder as project |
 | `Ctrl/Cmd + S` | Save current tab |
@@ -141,30 +148,49 @@ npx tauri dev
 
 ---
 
+## Shared CLI (`mdlab`)
+
+Validate a structured content folder in CI or from a terminal (non-zero exit code on errors):
+
+```bash
+cd src-tauri
+cargo run -p mdlab-content --bin mdlab -- validate ../path/to/content
+```
+
+Render a document with publishing options:
+
+```bash
+cd src-tauri
+cargo run -p mdlab-content --bin mdlab -- render ../path/to/doc.md --publishing --math-engine katex
+```
+
+---
+
 ## Testing & Quality Checks
 
 ```bash
-# Frontend typecheck & bundle
+# Frontend unit tests, typecheck & bundle
+npm test
 npm run build
 
-# Rust format, lint, unit tests, and sample.md golden-file tests
+# Rust format, workspace clippy, unit tests, CLI tests, and golden-file tests
 cd src-tauri
-cargo fmt --check
-cargo clippy -- -D warnings
-cargo test
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
 To intentionally update the golden HTML snapshot after changing Markdown rendering output:
 ```powershell
 cd src-tauri
-$env:UPDATE_GOLDEN = "1"; cargo test --test golden_sample; Remove-Item Env:UPDATE_GOLDEN
+$env:UPDATE_GOLDEN = "1"; cargo test --workspace; Remove-Item Env:UPDATE_GOLDEN
 ```
 
 ---
 
 ## App Info, Release Notes & Credits
 
-- **Version:** `v0.1.0` (see [CHANGELOG.md](CHANGELOG.md))
+- **Version:** `v0.3.0` (see [CHANGELOG.md](CHANGELOG.md))
 - **Publisher / Author:** KizioTech - Josophat Makawa
 - **License:** [MIT](LICENSE)
 - **Credits & Attributions:** See [CREDITS.md](CREDITS.md) or click the **Info (`ℹ`)** button in the app header to view Release Notes and Open-Source Credits inside MarkdownLab.

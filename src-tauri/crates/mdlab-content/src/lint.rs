@@ -285,9 +285,7 @@ mod tests {
     use super::*;
 
     fn doc_with_frontmatter(body: &str) -> String {
-        format!(
-            "---\nid: sample-doc\ntitle: Sample\ndescription: A short summary.\n---\n\n{body}"
-        )
+        format!("---\nid: sample-doc\ntitle: Sample\ndescription: A short summary.\n---\n\n{body}")
     }
 
     #[test]
@@ -352,9 +350,8 @@ mod tests {
 
     #[test]
     fn orphan_solution_warns_and_can_be_disabled() {
-        let md = doc_with_frontmatter(
-            "## Practice\n\n> [!SOLUTION]\n> Solution without question.\n",
-        );
+        let md =
+            doc_with_frontmatter("## Practice\n\n> [!SOLUTION]\n> Solution without question.\n");
         let enabled = lint_document(&md, "orphan.md", &LintRuleConfig::default());
         assert_eq!(enabled.len(), 1);
         assert!(enabled[0].message.contains("orphan-solution"));
