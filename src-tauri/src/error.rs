@@ -21,6 +21,9 @@ pub enum AppError {
 
     #[error("Background task failed: {0}")]
     TaskJoin(String),
+
+    #[error("Render error: {0}")]
+    Render(#[from] mdlab_render::RenderError),
 }
 
 impl Serialize for AppError {

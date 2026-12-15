@@ -245,6 +245,7 @@ pub async fn render_markdown(markdown: String) -> Result<RenderResult, AppError>
     tokio::task::spawn_blocking(move || render::render_markdown(&markdown))
         .await
         .map_err(|err| AppError::TaskJoin(err.to_string()))?
+        .map_err(AppError::from)
 }
 
 /// Reads a Markdown file from disk.

@@ -2266,6 +2266,7 @@ version = "0.2.0"
 dependencies = [
  "comrak",
  "dirs 6.0.0",
+ "mdlab-render",
  "notify",
  "serde",
  "serde_json",
@@ -2288,6 +2289,15 @@ dependencies = [
  "log",
  "tendril",
  "web_atoms",
+]
+
+[[package]]
+name = "mdlab-render"
+version = "0.2.0"
+dependencies = [
+ "comrak",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -1,4 +1,5 @@
 pub mod callouts;
+mod error;
 pub mod frontmatter;
 pub mod math;
 
@@ -6,12 +7,10 @@ use comrak::nodes::{AstNode, NodeValue};
 use comrak::{format_html, parse_document, Anchorizer, Arena, Options};
 use serde::Serialize;
 
-use crate::error::AppError;
-use crate::render::callouts::transform_callouts;
-use crate::render::frontmatter::{
-    parse_yaml_front_matter, render_front_matter_card, FrontMatterEntry,
-};
-use crate::render::math::{extract_math_segments, restore_math_placeholders, MathSegment};
+use crate::callouts::transform_callouts;
+use crate::frontmatter::{parse_yaml_front_matter, render_front_matter_card, FrontMatterEntry};
+use crate::math::{extract_math_segments, restore_math_placeholders, MathSegment};
+pub use error::RenderError;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,7 +54,7 @@ pub fn build_comrak_options() -> Options<'static> {
 }
 
 /// Renders Markdown into HTML with AST-extracted TOC, YAML front matter card, callouts, and sourcepos.
-pub fn render_markdown(source: &str) -> Result<RenderResult, AppError> {
+pub fn render_markdown(source: &str) -> Result<RenderResult, RenderError> {
     let extracted = extract_math_segments(source);
     let options = build_comrak_options();
     let arena = Arena::new();

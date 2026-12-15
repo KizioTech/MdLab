@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::render::math::escape_html;
+use crate::math::escape_html;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

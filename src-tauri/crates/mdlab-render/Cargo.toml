@@ -1,0 +1,15 @@
+[package]
+name = "mdlab-render"
+version = "0.2.0"
+description = "Shared Markdown rendering library for MarkdownLab and its build tooling"
+authors = ["KizioTech - Josophat Makawa <makawacean6@gmail.com>"]
+license = "MIT"
+edition = "2021"
+
+[dependencies]
+comrak = "0.36"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[lints.clippy]
+unwrap_used = "deny"
