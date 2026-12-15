@@ -15,7 +15,9 @@ import type {
 
 export interface ExportModalCallbacks {
   onPrintToPdf: () => void;
+  onOpenPrintPreview?: () => void;
   getRenderedHtml: () => string;
+  getExtraCss?: () => string | null;
   onRefreshProject: () => Promise<void>;
 }
 
@@ -134,6 +136,16 @@ export class ExportModal {
     exportOneBtn.textContent = "Export Current File…";
     exportOneBtn.addEventListener("click", () => void this.handleSingleExport());
     singleBtnRow.appendChild(exportOneBtn);
+
+    const printPreviewBtn = document.createElement("button");
+    printPreviewBtn.type = "button";
+    printPreviewBtn.className = "tb-btn";
+    printPreviewBtn.textContent = "Print Preview…";
+    printPreviewBtn.addEventListener("click", () => {
+      this.close();
+      this.callbacks.onOpenPrintPreview?.();
+    });
+    singleBtnRow.appendChild(printPreviewBtn);
 
     this.singleResultEl = document.createElement("div");
     this.singleResultEl.className = "export-summary-box hidden";
@@ -598,7 +610,7 @@ export class ExportModal {
           sourcePath: this.activeTab.path,
           outputPath: target,
           format,
-          extraCss: null,
+          extraCss: this.callbacks.getExtraCss?.() ?? null,
         },
       });
       this.showOutcome(this.singleResultEl, outcome);
@@ -650,7 +662,7 @@ export class ExportModal {
           baseRoot: this.project?.rootPath ?? null,
           outputDir,
           format: this.batchFormatSelect.value as ExportFormat,
-          extraCss: null,
+          extraCss: this.callbacks.getExtraCss?.() ?? null,
         },
       });
       this.renderBatchSummary(summary);

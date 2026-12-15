@@ -37,6 +37,8 @@ export interface SettingsPatch {
   autosave: boolean;
   loadRemoteImages: boolean;
   rawHtmlPolicy: RawHtmlPolicy;
+  previewStylesheet: string;
+  printStylesheet: string;
   resolvedThemeKey: string;
   themeOverrides: ThemeColorOverrides;
 }
@@ -154,6 +156,8 @@ export class SettingsModal {
   private readonly contentWidthInput: HTMLInputElement;
   private readonly loadRemoteInput: HTMLInputElement;
   private readonly rawHtmlPolicySelect: HTMLSelectElement;
+  private readonly previewCssInput: HTMLInputElement;
+  private readonly printCssInput: HTMLInputElement;
 
   // Math inputs
   private readonly engineSelect: HTMLSelectElement;
@@ -400,6 +404,28 @@ export class SettingsModal {
       "Choose whether raw HTML embedded in Markdown is allowed, flagged, or rejected.",
       this.rawHtmlPolicySelect,
     );
+
+    this.previewCssInput = document.createElement("input");
+    this.previewCssInput.type = "text";
+    this.previewCssInput.className = "settings-input";
+    this.previewCssInput.placeholder = "styles/preview.css (or from mdlab.json)";
+    this.addRow(
+      previewRow,
+      "Project preview stylesheet",
+      "Relative to project root or absolute path to a CSS file applied to the preview.",
+      this.previewCssInput,
+    );
+
+    this.printCssInput = document.createElement("input");
+    this.printCssInput.type = "text";
+    this.printCssInput.className = "settings-input";
+    this.printCssInput.placeholder = "styles/print.css (or from mdlab.json)";
+    this.addRow(
+      previewRow,
+      "Project print stylesheet",
+      "CSS file applied in Print Preview and when printing / exporting PDF.",
+      this.printCssInput,
+    );
     preview.appendChild(previewRow);
 
     // --- MATH ---
@@ -621,11 +647,18 @@ export class SettingsModal {
       const projectConfig = params.settings.projectMathConfigs[params.projectRoot];
       this.macrosArea.value = projectConfig?.macros ?? params.settings.globalMacros;
       this.preambleArea.value = projectConfig?.preamble ?? params.settings.globalPreamble;
+      const styleCfg = params.settings.projectStyleConfigs?.[params.projectRoot];
+      this.previewCssInput.value =
+        styleCfg?.previewStylesheet ?? params.settings.globalPreviewStylesheet ?? "";
+      this.printCssInput.value =
+        styleCfg?.printStylesheet ?? params.settings.globalPrintStylesheet ?? "";
     } else {
       this.activeScope = "global";
       this.scopeBadge.textContent = "Global defaults";
       this.macrosArea.value = params.settings.globalMacros;
       this.preambleArea.value = params.settings.globalPreamble;
+      this.previewCssInput.value = params.settings.globalPreviewStylesheet ?? "";
+      this.printCssInput.value = params.settings.globalPrintStylesheet ?? "";
     }
 
     this.cacheStatusEl.textContent = "";
@@ -798,6 +831,8 @@ export class SettingsModal {
       this.contentWidthInput.value = "780";
       this.loadRemoteInput.checked = true;
       this.rawHtmlPolicySelect.value = "allow";
+      this.previewCssInput.value = "";
+      this.printCssInput.value = "";
     } else if (this.activeSection === "math") {
       this.engineSelect.value = "builtin";
       this.builtinSelect.value = "katex";
@@ -866,6 +901,8 @@ export class SettingsModal {
       autosave: this.autosaveInput.checked,
       loadRemoteImages: preview.loadRemoteImages,
       rawHtmlPolicy: preview.rawHtmlPolicy,
+      previewStylesheet: this.previewCssInput.value.trim(),
+      printStylesheet: this.printCssInput.value.trim(),
       resolvedThemeKey,
       themeOverrides,
     });

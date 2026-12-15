@@ -25,6 +25,13 @@ pub struct ProjectMathConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
+pub struct ProjectStyleConfig {
+    pub preview_stylesheet: String,
+    pub print_stylesheet: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ThemeColorOverrides {
     pub heading1: Option<String>,
     pub heading2: Option<String>,
@@ -43,6 +50,7 @@ pub struct AppSettings {
     pub recent_projects: Vec<String>,
     pub project_sessions: HashMap<String, ProjectSession>,
     pub project_math_configs: HashMap<String, ProjectMathConfig>,
+    pub project_style_configs: HashMap<String, ProjectStyleConfig>,
     pub last_project: Option<String>,
     pub loose_tabs: Vec<String>,
     pub loose_active_tab: Option<String>,
@@ -65,6 +73,8 @@ pub struct AppSettings {
     pub math_engine: String,
     pub builtin_math_engine: String,
     pub raw_html_policy: String,
+    pub global_preview_stylesheet: String,
+    pub global_print_stylesheet: String,
     pub global_macros: String,
     pub global_preamble: String,
 }
@@ -75,6 +85,7 @@ impl Default for AppSettings {
             recent_projects: Vec::new(),
             project_sessions: HashMap::new(),
             project_math_configs: HashMap::new(),
+            project_style_configs: HashMap::new(),
             last_project: None,
             loose_tabs: Vec::new(),
             loose_active_tab: None,
@@ -97,6 +108,8 @@ impl Default for AppSettings {
             math_engine: "builtin".to_owned(),
             builtin_math_engine: "katex".to_owned(),
             raw_html_policy: "allow".to_owned(),
+            global_preview_stylesheet: String::new(),
+            global_print_stylesheet: String::new(),
             global_macros: String::new(),
             global_preamble: String::new(),
         }

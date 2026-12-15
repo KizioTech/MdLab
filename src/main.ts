@@ -17,6 +17,7 @@ import { SettingsModal, type SettingsPatch, type SettingsPreviewPatch, type Sett
 import { AppInfoModal } from "./components/AppInfoModal";
 import { DashboardView } from "./components/DashboardView";
 import { ExportModal } from "./components/ExportModal";
+import { PrintPreviewModal } from "./components/PrintPreviewModal";
 import { TableDialog } from "./components/dialogs/TableDialog";
 import { LinkDialog } from "./components/dialogs/LinkDialog";
 import { ImageDialog } from "./components/dialogs/ImageDialog";
@@ -31,6 +32,7 @@ import type {
   ExternalFileEvent,
   FileData,
   LayoutPreset,
+  LoadedStylesheets,
   ProjectTree,
   ProjectTreeChangedEvent,
   RenderResult,
@@ -92,6 +94,7 @@ class MarkdownLabApp {
   private readonly settingsModal: SettingsModal;
   private readonly appInfoModal: AppInfoModal;
   private readonly exportModal: ExportModal;
+  private readonly printPreviewModal: PrintPreviewModal;
   private readonly tableDialog: TableDialog;
   private readonly linkDialog: LinkDialog;
   private readonly imageDialog: ImageDialog;
@@ -108,11 +111,19 @@ class MarkdownLabApp {
   private project: ProjectTree | null = null;
   private texDetection: TexDetectionResult | null = null;
   private settingsPath = "";
+  private loadedStylesheets: LoadedStylesheets = {
+    previewCss: null,
+    printCss: null,
+    resolvedPreviewPath: null,
+    resolvedPrintPath: null,
+    errors: [],
+  };
 
   private settings: AppSettings = {
     recentProjects: [],
     projectSessions: {},
     projectMathConfigs: {},
+    projectStyleConfigs: {},
     lastProject: null,
     looseTabs: [],
     looseActiveTab: null,
@@ -135,6 +146,8 @@ class MarkdownLabApp {
     mathEngine: "builtin",
     builtinMathEngine: "katex",
     rawHtmlPolicy: "allow",
+    globalPreviewStylesheet: "",
+    globalPrintStylesheet: "",
     globalMacros: "",
     globalPreamble: "",
   };
@@ -170,6 +183,7 @@ class MarkdownLabApp {
       onOpenSample: () => void this.openSampleTab(),
       onOpenQuickSwitcher: () => this.openQuickSwitcher(),
       onOpenExport: () => this.openExportModal(),
+      onOpenPrintPreview: () => this.printPreviewModal.open(),
       onOpenSettings: () => this.openSettingsModal("appearance"),
       onOpenAbout: () => void this.appInfoModal.open(),
       onToggleAutosave: () => this.toggleAutosave(),
@@ -393,8 +407,17 @@ class MarkdownLabApp {
 
     this.exportModal = new ExportModal({
       onPrintToPdf: () => this.printActiveDocument(),
+      onOpenPrintPreview: () => this.printPreviewModal.open(),
       getRenderedHtml: () => this.preview.getRenderedHtml(),
+      getExtraCss: () => this.combinedExportCss(),
       onRefreshProject: () => this.refreshActiveProject(),
+    });
+
+    this.printPreviewModal = new PrintPreviewModal({
+      getRenderedHtml: () => this.preview.getRenderedHtml(),
+      getTitle: () => this.getActiveTab()?.name ?? "Document",
+      getStylesheets: () => this.loadedStylesheets,
+      onPrintSystem: () => this.printActiveDocument(),
     });
 
     this.initSidebarResize();
@@ -479,6 +502,7 @@ class MarkdownLabApp {
     }
 
     await this.syncWatches();
+    await this.refreshProjectStylesheets();
   }
 
   private async openExternalLaunchFiles(paths: string[]): Promise<void> {
@@ -765,9 +789,15 @@ class MarkdownLabApp {
         macros: patch.macros,
         preamble: patch.preamble,
       };
+      this.settings.projectStyleConfigs[this.project.rootPath] = {
+        previewStylesheet: patch.previewStylesheet,
+        printStylesheet: patch.printStylesheet,
+      };
     } else {
       this.settings.globalMacros = patch.macros;
       this.settings.globalPreamble = patch.preamble;
+      this.settings.globalPreviewStylesheet = patch.previewStylesheet;
+      this.settings.globalPrintStylesheet = patch.printStylesheet;
     }
 
     this.settings.theme = patch.theme;
@@ -797,6 +827,7 @@ class MarkdownLabApp {
     }
 
     this.scheduleSettingsSave();
+    void this.refreshProjectStylesheets();
     const active = this.getActiveTab();
     const themeModeChanged = prevThemeMode !== document.documentElement.dataset.themeMode;
     if (
@@ -953,6 +984,57 @@ class MarkdownLabApp {
       project: this.project,
       openTabs: this.tabs,
     });
+  }
+
+  private async refreshProjectStylesheets(): Promise<void> {
+    const styleCfg = this.project
+      ? this.settings.projectStyleConfigs?.[this.project.rootPath]
+      : undefined;
+    const previewPath =
+      styleCfg?.previewStylesheet || this.settings.globalPreviewStylesheet || null;
+    const printPath =
+      styleCfg?.printStylesheet || this.settings.globalPrintStylesheet || null;
+
+    try {
+      const loaded = await invoke<LoadedStylesheets>("load_project_stylesheets", {
+        projectRoot: this.project?.rootPath ?? null,
+        previewPath,
+        printPath,
+      });
+      this.loadedStylesheets = loaded;
+      this.applyHeadStylesheet("mdlab-project-preview-css", loaded.previewCss);
+      this.applyHeadStylesheet("mdlab-project-print-css", loaded.printCss, "print");
+    } catch {
+      // Ignore transient stylesheet load errors.
+    }
+  }
+
+  private applyHeadStylesheet(id: string, css: string | null, media?: string): void {
+    let el = document.getElementById(id) as HTMLStyleElement | null;
+    if (!css) {
+      el?.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement("style");
+      el.id = id;
+      if (media) {
+        el.media = media;
+      }
+      document.head.appendChild(el);
+    }
+    el.textContent = css;
+  }
+
+  private combinedExportCss(): string | null {
+    const parts: string[] = [];
+    if (this.loadedStylesheets.previewCss) {
+      parts.push(this.loadedStylesheets.previewCss);
+    }
+    if (this.loadedStylesheets.printCss) {
+      parts.push(`@media print {\n${this.loadedStylesheets.printCss}\n}`);
+    }
+    return parts.length > 0 ? parts.join("\n\n") : null;
   }
 
   private printActiveDocument(): void {
@@ -1253,6 +1335,7 @@ class MarkdownLabApp {
 
       this.refreshChrome();
       await this.syncWatches();
+      await this.refreshProjectStylesheets();
       if (this.settings.layoutPreset === "dashboard") {
         await this.refreshDashboard();
       }

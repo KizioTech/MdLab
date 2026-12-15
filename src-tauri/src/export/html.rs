@@ -120,7 +120,8 @@ details.callout:not([open]) > summary.callout-title { margin-bottom: 0; }
 @media print {
   body { padding: 0; font-size: 11pt; }
   .markdown-body { max-width: none; }
-  pre, blockquote, .callout, .mdlab-mermaid { break-inside: avoid; }
+  pre, blockquote, .callout, .mdlab-mermaid, .mdlab-quiz, .mdlab-structured-block, .mdlab-math-display, .mdlab-tex-svg, .katex-display, mjx-container[display="true"], figure, img, table { break-inside: avoid; page-break-inside: avoid; }
+  h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; }
 }
 "#;
 

@@ -16,6 +16,7 @@ import {
   parseTable,
   tableToMarkdown,
 } from "../src/utils/tableModel.ts";
+import { computePageBreaks } from "../src/utils/printPagination.ts";
 
 test("safeDecodeURIComponent keeps stray percent signs", () => {
   assert.equal(safeDecodeURIComponent("100%.png"), "100%.png");
@@ -142,4 +143,16 @@ test("parses tab-separated and quoted CSV clipboard data", () => {
     ["Doe, Jane", "42"],
   ]);
   assert.deepEqual(parseDelimitedTable(""), []);
+});
+
+test("computePageBreaks avoids splitting display equations across pages", () => {
+  const blocks = [
+    { index: 0, top: 0, height: 420, avoidBreak: false },
+    { index: 1, top: 430, height: 420, avoidBreak: false },
+    // Starts at 860, ends at 1040 -> crosses pageHeight 960 and is an equation
+    { index: 2, top: 860, height: 180, avoidBreak: true },
+    { index: 3, top: 1050, height: 200, avoidBreak: false },
+  ];
+  const breaks = computePageBreaks(blocks, 960);
+  assert.deepEqual(breaks, [{ beforeBlockIndex: 2, pageNumber: 2 }]);
 });

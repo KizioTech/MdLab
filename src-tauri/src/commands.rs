@@ -11,6 +11,7 @@ use crate::export::{
     BatchExportRequest, ExportItemOutcome, ExportSingleRequest, ExportSummary,
 };
 use crate::fs::dashboard::{build_project_dashboard, DashboardCard};
+use crate::fs::project_config::{load_stylesheets, LoadedStylesheets};
 use crate::fs::settings::{self, AppSettings};
 use crate::fs::tree::{scan_project_folder, ProjectTree};
 use crate::fs::watcher::WatcherState;
@@ -334,6 +335,24 @@ pub async fn validate_project(
             ..WorkspaceValidationOptions::default()
         };
         validate_workspace(Path::new(&root_path), &opts).map_err(AppError::from)
+    })
+    .await
+    .map_err(|err| AppError::TaskJoin(err.to_string()))?
+}
+
+/// Loads project-supplied preview and print stylesheets (via overrides or `mdlab.json`).
+#[tauri::command]
+pub async fn load_project_stylesheets(
+    project_root: Option<String>,
+    preview_path: Option<String>,
+    print_path: Option<String>,
+) -> Result<LoadedStylesheets, AppError> {
+    tokio::task::spawn_blocking(move || {
+        load_stylesheets(
+            project_root.as_deref(),
+            preview_path.as_deref(),
+            print_path.as_deref(),
+        )
     })
     .await
     .map_err(|err| AppError::TaskJoin(err.to_string()))?

@@ -12,6 +12,7 @@ export interface TopBarCallbacks {
   onOpenSample: () => void;
   onOpenQuickSwitcher: () => void;
   onOpenExport: () => void;
+  onOpenPrintPreview: () => void;
   onOpenSettings: () => void;
   onOpenAbout: () => void;
   onToggleAutosave: () => void;
@@ -45,6 +46,7 @@ const ICONS = {
   sample: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H10v13H6.5A2.5 2.5 0 0 0 4 18V5.5z"/><path d="M16 5.5A2.5 2.5 0 0 0 13.5 3H10v13h3.5A2.5 2.5 0 0 1 16 18V5.5z"/>',
   search: '<circle cx="8.5" cy="8.5" r="5"/><path d="M12.5 12.5 16.5 16.5"/>',
   exportDoc: '<path d="M10 13V4M6.5 7.5 10 4l3.5 3.5"/><path d="M4 13v2.5A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5V13"/>',
+  print: '<path d="M6 7V3h8v4"/><rect x="4" y="7" width="12" height="6" rx="1.5"/><path d="M6 11h8v6H6z"/>',
   about: '<circle cx="10" cy="10" r="7"/><path d="M10 9v4M10 6.5h.01"/>',
   settings: '<circle cx="10" cy="10" r="2.7"/><path d="M10 3v2M10 15v2M3 10h2M15 10h2M5.1 5.1l1.4 1.4M13.5 13.5l1.4 1.4M14.9 5.1l-1.4 1.4M6.5 13.5l-1.4 1.4"/>',
   splitVert: '<rect x="3" y="4" width="14" height="12" rx="2"/><path d="M10 4v12"/>',
@@ -184,6 +186,17 @@ export class TopBar {
     exportBtn.appendChild(exportLbl);
     exportBtn.addEventListener("click", callbacks.onOpenExport);
     rightGroup.appendChild(exportBtn);
+
+    const printBtn = document.createElement("button");
+    printBtn.type = "button";
+    printBtn.className = "qa-pill-btn";
+    printBtn.title = "Print Preview (equations & project print CSS)";
+    printBtn.appendChild(svgIcon(ICONS.print));
+    const printLbl = document.createElement("span");
+    printLbl.textContent = "Print";
+    printBtn.appendChild(printLbl);
+    printBtn.addEventListener("click", callbacks.onOpenPrintPreview);
+    rightGroup.appendChild(printBtn);
 
     rightGroup.appendChild(
       this.createIconBtn(ICONS.about, "About, Release Notes & Credits", callbacks.onOpenAbout),

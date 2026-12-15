@@ -1,4 +1,5 @@
 pub mod dashboard;
+pub mod project_config;
 pub mod settings;
 pub mod tree;
 pub mod watcher;

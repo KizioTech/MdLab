@@ -137,6 +137,18 @@ export interface ProjectSession {
   activeTab: string | null;
 }
 
+export interface ProjectStyleConfig {
+  previewStylesheet: string;
+  printStylesheet: string;
+}
+
+export interface LoadedStylesheets {
+  previewCss: string | null;
+  printCss: string | null;
+  resolvedPreviewPath: string | null;
+  resolvedPrintPath: string | null;
+  errors: string[];
+}
 export interface ProjectMathConfig {
   macros: string;
   preamble: string;
@@ -158,6 +170,7 @@ export interface AppSettings {
   recentProjects: string[];
   projectSessions: Record<string, ProjectSession>;
   projectMathConfigs: Record<string, { macros: string; preamble: string }>;
+  projectStyleConfigs: Record<string, ProjectStyleConfig>;
   lastProject: string | null;
   looseTabs: string[];
   looseActiveTab: string | null;
@@ -180,6 +193,8 @@ export interface AppSettings {
   mathEngine: MathEngineMode;
   builtinMathEngine: BuiltinMathEngine;
   rawHtmlPolicy: RawHtmlPolicy;
+  globalPreviewStylesheet: string;
+  globalPrintStylesheet: string;
   globalMacros: string;
   globalPreamble: string;
 }

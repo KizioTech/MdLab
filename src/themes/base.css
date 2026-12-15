@@ -2310,6 +2310,66 @@ body[data-preset="reader"] .markdown-body {
   .markdown-body {
     max-width: none !important;
   }
+
+  .mdlab-math-display,
+  .mdlab-tex-svg,
+  .katex-display,
+  mjx-container[display="true"],
+  .callout,
+  .mdlab-quiz,
+  .mdlab-structured-block,
+  pre,
+  blockquote,
+  figure,
+  img,
+  table {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+}
+
+.print-preview-modal {
+  width: min(980px, 95vw);
+  max-height: 92vh;
+}
+
+.print-preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.print-preview-size-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.print-preview-status {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.print-preview-frame {
+  width: 100%;
+  height: 68vh;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: #cbd5e1;
 }
 
 /* ---------------------------------------------------------------------------
