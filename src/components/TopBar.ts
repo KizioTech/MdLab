@@ -8,6 +8,7 @@ export interface TopBarCallbacks {
   onNewFromTemplate: () => void;
   onOpenFile: () => void;
   onOpenFolder: () => void;
+  onCloseWorkspace: () => void;
   onSelectRecentProject: (path: string) => void;
   onSaveFile: () => void;
   onOpenSample: () => void;
@@ -140,7 +141,9 @@ export class TopBar {
     this.recentSelect.setAttribute("aria-label", "Recent projects");
     this.recentSelect.addEventListener("change", () => {
       const val = this.recentSelect.value;
-      if (val) {
+      if (val === "__close__") {
+        callbacks.onCloseWorkspace();
+      } else if (val) {
         callbacks.onSelectRecentProject(val);
       }
     });
@@ -346,8 +349,15 @@ export class TopBar {
     this.recentSelect.innerHTML = "";
     const placeholder = document.createElement("option");
     placeholder.value = "";
-    placeholder.textContent = projects.length > 0 ? "Projects…" : "No Projects";
+    placeholder.textContent = projects.length > 0 || currentProject ? "Workspace…" : "No Workspace";
     this.recentSelect.appendChild(placeholder);
+
+    if (currentProject) {
+      const closeOpt = document.createElement("option");
+      closeOpt.value = "__close__";
+      closeOpt.textContent = "Close Current Workspace";
+      this.recentSelect.appendChild(closeOpt);
+    }
 
     for (const proj of projects) {
       const opt = document.createElement("option");
@@ -360,7 +370,7 @@ export class TopBar {
       }
       this.recentSelect.appendChild(opt);
     }
-    this.recentSelect.disabled = projects.length === 0;
+    this.recentSelect.disabled = projects.length === 0 && !currentProject;
   }
 
   setTheme(theme: ThemeId): void {

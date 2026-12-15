@@ -17,6 +17,7 @@ import {
   tableToMarkdown,
 } from "../src/utils/tableModel.ts";
 import { computePageBreaks } from "../src/utils/printPagination.ts";
+import { applyBlockAlignment, wrapImageWithCaptionFigure } from "../src/utils/alignment.ts";
 
 test("safeDecodeURIComponent keeps stray percent signs", () => {
   assert.equal(safeDecodeURIComponent("100%.png"), "100%.png");
@@ -155,4 +156,27 @@ test("computePageBreaks avoids splitting display equations across pages", () => 
   ];
   const breaks = computePageBreaks(blocks, 960);
   assert.deepEqual(breaks, [{ beforeBlockIndex: 2, pageNumber: 2 }]);
+});
+
+test("applyBlockAlignment wraps, updates, and unwraps text blocks cleanly", () => {
+  const src = "Centered paragraph";
+  const wrapped = applyBlockAlignment(src, 0, src.length, "center");
+  assert.equal(wrapped.insert, '<div align="center">\n\nCentered paragraph\n\n</div>');
+
+  const doc = wrapped.insert;
+  const cursorInside = doc.indexOf("Centered");
+  const updated = applyBlockAlignment(doc, cursorInside, cursorInside, "right");
+  assert.equal(updated.insert, '<div align="right">\n\nCentered paragraph\n\n</div>');
+
+  const cleared = applyBlockAlignment(updated.insert, cursorInside, cursorInside, "none");
+  assert.equal(cleared.insert, "Centered paragraph");
+});
+
+test("wrapImageWithCaptionFigure builds aligned figure + figcaption from image and caption lines", () => {
+  const src = "![Slope diagram](slope.png)\nFigure 1: Slope of a tangent";
+  const edit = wrapImageWithCaptionFigure(src, 0, src.length, "center");
+  assert.equal(
+    edit.insert,
+    '<figure align="center">\n\n![Slope diagram](slope.png)\n\n<figcaption>Figure 1: Slope of a tangent</figcaption>\n\n</figure>',
+  );
 });

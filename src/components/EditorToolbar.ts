@@ -1,3 +1,5 @@
+import type { BlockAlignment } from "../utils/alignment";
+
 export interface EditorToolbarActions {
   onHeading: (level: 1 | 2 | 3) => void;
   onBold: () => void;
@@ -7,6 +9,8 @@ export interface EditorToolbarActions {
   onOrderedList: () => void;
   onTaskList: () => void;
   onQuote: () => void;
+  onAlign: (align: BlockAlignment | "none") => void;
+  onAlignFigure: () => void;
   onCodeBlock: () => void;
   onTable: () => void;
   onEditTable: () => void;
@@ -98,6 +102,7 @@ export class EditorToolbar {
         actions.onQuote,
       ),
     );
+    paraGroup.appendChild(this.createAlignDropdown(actions));
     this.card.appendChild(paraGroup);
     this.addSep();
 
@@ -167,6 +172,83 @@ export class EditorToolbar {
     this.card.appendChild(findGroup);
 
     this.element.appendChild(this.card);
+  }
+
+  private createAlignDropdown(actions: EditorToolbarActions): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "fmt-dropdown";
+
+    const trigger = this.iconLabelBtn(
+      '<path d="M3 4.5h12M5.5 8h7M3 11.5h12M5.5 15h7"/>',
+      "Align ▾",
+      "Align text, images, or captions",
+      () => {
+        const isOpen = !menu.classList.contains("hidden");
+        menu.classList.toggle("hidden", isOpen);
+        trigger.setAttribute("aria-expanded", String(!isOpen));
+      },
+    );
+    trigger.setAttribute("aria-haspopup", "menu");
+    trigger.setAttribute("aria-expanded", "false");
+
+    const menu = document.createElement("div");
+    menu.className = "fmt-menu hidden";
+    menu.setAttribute("role", "menu");
+
+    const addOption = (label: string, icon: string, onSelect: () => void): void => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "fmt-menu-item";
+      item.setAttribute("role", "menuitem");
+      item.appendChild(ribbonIcon(icon));
+      const span = document.createElement("span");
+      span.textContent = label;
+      item.appendChild(span);
+      item.addEventListener("click", () => {
+        menu.classList.add("hidden");
+        trigger.setAttribute("aria-expanded", "false");
+        onSelect();
+      });
+      menu.appendChild(item);
+    };
+
+    addOption("Align Left", '<path d="M3 4.5h12M3 8h8M3 11.5h12M3 15h8"/>', () =>
+      actions.onAlign("left"),
+    );
+    addOption("Align Center", '<path d="M3 4.5h12M5 8h8M3 11.5h12M5 15h8"/>', () =>
+      actions.onAlign("center"),
+    );
+    addOption("Align Right", '<path d="M3 4.5h12M7 8h8M3 11.5h12M7 15h8"/>', () =>
+      actions.onAlign("right"),
+    );
+    addOption("Justify", '<path d="M3 4.5h12M3 8h12M3 11.5h12M3 15h12"/>', () =>
+      actions.onAlign("justify"),
+    );
+
+    const div = document.createElement("div");
+    div.className = "fmt-menu-divider";
+    menu.appendChild(div);
+
+    addOption(
+      "Centered Image + Caption",
+      '<rect x="3" y="3.5" width="12" height="8" rx="1.5"/><path d="M5 14.5h8"/>',
+      () => actions.onAlignFigure(),
+    );
+    addOption(
+      "Clear Alignment",
+      '<path d="M4 4l10 10M14 4L4 14"/>',
+      () => actions.onAlign("none"),
+    );
+
+    document.addEventListener("click", (e) => {
+      if (!wrap.contains(e.target as Node)) {
+        menu.classList.add("hidden");
+        trigger.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    wrap.append(trigger, menu);
+    return wrap;
   }
 
   private createGroup(): HTMLElement {

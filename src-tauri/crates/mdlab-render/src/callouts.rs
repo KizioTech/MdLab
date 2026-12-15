@@ -336,7 +336,8 @@ fn extract_callout_from_blockquote<'a, 'd>(
     };
 
     let title_para = arena.alloc(NodeValue::Paragraph.into());
-    let after_tag_ws = after_bracket.trim_start_matches([' ', '\t']);
+    let after_colon = after_bracket.strip_prefix(':').unwrap_or(&after_bracket);
+    let after_tag_ws = after_colon.trim_start_matches([' ', '\t']);
 
     if let Some((title_part, body_part)) = after_tag_ws.split_once('\n') {
         let title_clean = title_part.trim_end_matches('\r');
@@ -394,7 +395,7 @@ fn match_callout_prefix_with_html<'a, 'd>(
     definitions: &'d [CalloutDefinition],
     allow_html_tag_boundary: bool,
 ) -> Option<(&'d CalloutDefinition, &'a str)> {
-    let rest = text.strip_prefix("[!")?;
+    let rest = text.trim_start().strip_prefix("[!")?;
     let close_idx = rest.find(']')?;
     let tag_name = &rest[..close_idx];
     if tag_name.is_empty() || tag_name.contains('\n') || tag_name.contains('\r') {
@@ -403,7 +404,7 @@ fn match_callout_prefix_with_html<'a, 'd>(
     let after_bracket = &rest[close_idx + 1..];
     let valid_boundary = matches!(
         after_bracket.as_bytes().first().copied(),
-        None | Some(b' ' | b'\t' | b'\r' | b'\n')
+        None | Some(b' ' | b'\t' | b'\r' | b'\n' | b':')
     ) || (allow_html_tag_boundary && after_bracket.starts_with('<'));
     if !valid_boundary {
         return None;
@@ -573,7 +574,10 @@ fn try_convert_callout<'d>(
 
     let (matched_kind, after_bracket) =
         match_callout_prefix_with_html(after_p_open, definitions, true)?;
-    let mut remainder = after_bracket.trim_start_matches([' ', '\t']);
+    let mut remainder = after_bracket
+        .strip_prefix(':')
+        .unwrap_or(after_bracket)
+        .trim_start_matches([' ', '\t']);
 
     // Extract optional same-line title before `<br />`, `\n`, or `</p>`
     let line_end = [
@@ -653,5 +657,21 @@ mod tests {
         assert!(out.contains("<details class=\"callout callout-solution\">"));
         assert!(out.contains("<summary class=\"callout-title\">"));
         assert!(out.contains("<span class=\"callout-title-text\">Two roots</span>"));
+    }
+
+    #[test]
+    fn strips_tag_with_leading_spaces_or_colon_separator() {
+        let md_spaces = ">  [!Definition] Continuity\n> A function is continuous if limits match.\n";
+        let rendered_spaces = crate::render_markdown(md_spaces).expect("render with leading spaces");
+        assert!(rendered_spaces.html.contains("class=\"callout callout-definition\""));
+        assert!(rendered_spaces.html.contains("<span class=\"callout-badge\">Definition</span>"));
+        assert!(rendered_spaces.html.contains("<span class=\"callout-title-text\">Continuity</span>"));
+        assert!(!rendered_spaces.html.contains("[!Definition]"));
+
+        let md_colon = "> [!Definition]: Continuity of functions\n> Body.\n";
+        let rendered_colon = crate::render_markdown(md_colon).expect("render with colon");
+        assert!(rendered_colon.html.contains("class=\"callout callout-definition\""));
+        assert!(rendered_colon.html.contains("<span class=\"callout-title-text\">Continuity of functions</span>"));
+        assert!(!rendered_colon.html.contains("[!Definition]"));
     }
 }

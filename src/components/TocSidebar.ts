@@ -87,8 +87,9 @@ export class TocSidebar {
       btn.className = "toc-item";
       btn.dataset.headingId = item.id;
       btn.dataset.level = String(item.level);
-      btn.style.paddingLeft = `${12 + (item.level - minLevel) * 14}px`;
-      btn.textContent = item.text;
+      const depth = Math.min(Math.max(item.level - minLevel, 0), 4);
+      btn.style.paddingLeft = `${10 + depth * 10}px`;
+      btn.textContent = item.text || `Heading (H${item.level})`;
       btn.title = `H${item.level}: ${item.text} (line ${item.line})`;
       if (item.id === this.activeId) {
         btn.classList.add("active");
@@ -105,7 +106,11 @@ export class TocSidebar {
   private updateActiveHighlight(): void {
     const buttons = this.listEl.querySelectorAll<HTMLButtonElement>(".toc-item");
     for (const btn of buttons) {
-      btn.classList.toggle("active", btn.dataset.headingId === this.activeId);
+      const isActive = btn.dataset.headingId === this.activeId;
+      btn.classList.toggle("active", isActive);
+      if (isActive && typeof btn.scrollIntoView === "function") {
+        btn.scrollIntoView({ block: "nearest" });
+      }
     }
   }
 }

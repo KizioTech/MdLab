@@ -67,6 +67,7 @@ pub fn run() {
             commands::get_settings_path,
             commands::allow_asset_directory,
             commands::open_settings_folder,
+            commands::open_folder_in_file_manager,
             commands::copy_asset_to_project,
             commands::save_pasted_image,
             commands::detect_tex,

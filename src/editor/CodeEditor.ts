@@ -20,6 +20,11 @@ import {
   openSearchPanel,
 } from "@codemirror/search";
 import { tags } from "@lezer/highlight";
+import {
+  applyBlockAlignment,
+  wrapImageWithCaptionFigure,
+  type BlockAlignment,
+} from "../utils/alignment";
 
 const markdownLabHighlightStyle = HighlightStyle.define([
   { tag: tags.heading1, fontWeight: "700", fontSize: "1.35em", color: "var(--heading-1)" },
@@ -233,6 +238,36 @@ export class CodeEditor {
     }
 
     this.view.dispatch({ changes });
+    this.view.focus();
+  }
+
+  applyAlignment(align: BlockAlignment | "none"): void {
+    const { state } = this.view;
+    const sel = state.selection.main;
+    const edit = applyBlockAlignment(state.doc.toString(), sel.from, sel.to, align);
+    this.view.dispatch({
+      changes: { from: edit.from, to: edit.to, insert: edit.insert },
+      selection: EditorSelection.range(
+        edit.from + edit.selectFromOffset,
+        edit.from + edit.selectToOffset,
+      ),
+      scrollIntoView: true,
+    });
+    this.view.focus();
+  }
+
+  insertAlignedFigure(align: BlockAlignment = "center"): void {
+    const { state } = this.view;
+    const sel = state.selection.main;
+    const edit = wrapImageWithCaptionFigure(state.doc.toString(), sel.from, sel.to, align);
+    this.view.dispatch({
+      changes: { from: edit.from, to: edit.to, insert: edit.insert },
+      selection: EditorSelection.range(
+        edit.from + edit.selectFromOffset,
+        edit.from + edit.selectToOffset,
+      ),
+      scrollIntoView: true,
+    });
     this.view.focus();
   }
 

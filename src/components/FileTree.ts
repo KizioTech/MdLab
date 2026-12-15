@@ -2,7 +2,11 @@ import type { ProjectTree, TreeNode, WorkspaceValidationReport } from "../types"
 
 export interface FileTreeCallbacks {
   onOpenFolder: () => void;
+  onCloseWorkspace: () => void;
+  onRevealWorkspace: () => void;
   onOpenProjectPath: (path: string) => void;
+  onRemoveRecentProject: (path: string) => void;
+  onClearRecentProjects: () => void;
   onOpenFile: (path: string, line?: number) => void;
   onCreateFileInProject: (relativeName: string) => void;
   onNewFromTemplate: () => void;
@@ -22,12 +26,18 @@ export class FileTree {
   private readonly newTemplateBtn: HTMLButtonElement;
   private readonly validateBtn: HTMLButtonElement;
   private readonly refreshBtn: HTMLButtonElement;
+  private readonly collapseBtn: HTMLButtonElement;
+  private readonly revealBtn: HTMLButtonElement;
+  private readonly closeWorkspaceBtn: HTMLButtonElement;
+  private readonly filterWrapEl: HTMLElement;
+  private readonly filterInputEl: HTMLInputElement;
   private readonly bodyEl: HTMLElement;
   private readonly validationEl: HTMLElement;
 
   private project: ProjectTree | null = null;
   private recentProjects: string[] = [];
   private activeFilePath: string | null = null;
+  private filterQuery = "";
   private validationReport: WorkspaceValidationReport | null = null;
   private readonly expandedDirs = new Set<string>();
 
@@ -85,25 +95,68 @@ export class FileTree {
     this.refreshBtn.type = "button";
     this.refreshBtn.className = "icon-btn";
     this.refreshBtn.textContent = "↻";
-    this.refreshBtn.title = "Refresh project tree";
+    this.refreshBtn.title = "Refresh workspace tree";
     this.refreshBtn.disabled = true;
     this.refreshBtn.addEventListener("click", () => this.callbacks.onRefreshProject());
+
+    this.collapseBtn = document.createElement("button");
+    this.collapseBtn.type = "button";
+    this.collapseBtn.className = "icon-btn";
+    this.collapseBtn.textContent = "⊟";
+    this.collapseBtn.title = "Collapse all folders";
+    this.collapseBtn.disabled = true;
+    this.collapseBtn.addEventListener("click", () => {
+      this.expandedDirs.clear();
+      this.render();
+    });
+
+    this.revealBtn = document.createElement("button");
+    this.revealBtn.type = "button";
+    this.revealBtn.className = "icon-btn";
+    this.revealBtn.textContent = "↗";
+    this.revealBtn.title = "Reveal workspace folder in file manager";
+    this.revealBtn.disabled = true;
+    this.revealBtn.addEventListener("click", () => this.callbacks.onRevealWorkspace());
 
     const openFolderBtn = document.createElement("button");
     openFolderBtn.type = "button";
     openFolderBtn.className = "icon-btn";
     openFolderBtn.textContent = "📁";
-    openFolderBtn.title = "Open folder as project (Ctrl+Shift+O)";
+    openFolderBtn.title = "Open folder as workspace (Ctrl+Shift+O)";
     openFolderBtn.addEventListener("click", () => this.callbacks.onOpenFolder());
+
+    this.closeWorkspaceBtn = document.createElement("button");
+    this.closeWorkspaceBtn.type = "button";
+    this.closeWorkspaceBtn.className = "icon-btn";
+    this.closeWorkspaceBtn.textContent = "✕";
+    this.closeWorkspaceBtn.title = "Close workspace";
+    this.closeWorkspaceBtn.disabled = true;
+    this.closeWorkspaceBtn.addEventListener("click", () => this.callbacks.onCloseWorkspace());
 
     actions.appendChild(this.newFileBtn);
     actions.appendChild(this.newTemplateBtn);
     actions.appendChild(this.validateBtn);
     actions.appendChild(this.refreshBtn);
+    actions.appendChild(this.collapseBtn);
+    actions.appendChild(this.revealBtn);
     actions.appendChild(openFolderBtn);
+    actions.appendChild(this.closeWorkspaceBtn);
 
     header.appendChild(titleWrap);
     header.appendChild(actions);
+
+    this.filterWrapEl = document.createElement("div");
+    this.filterWrapEl.className = "sidebar-filter-wrap hidden";
+    this.filterInputEl = document.createElement("input");
+    this.filterInputEl.type = "search";
+    this.filterInputEl.className = "sidebar-filter-input";
+    this.filterInputEl.placeholder = "Filter workspace files…";
+    this.filterInputEl.setAttribute("aria-label", "Filter workspace files");
+    this.filterInputEl.addEventListener("input", () => {
+      this.filterQuery = this.filterInputEl.value;
+      this.render();
+    });
+    this.filterWrapEl.appendChild(this.filterInputEl);
 
     this.bodyEl = document.createElement("div");
     this.bodyEl.className = "sidebar-body";
@@ -112,6 +165,7 @@ export class FileTree {
     this.validationEl.className = "sidebar-validation-panel hidden";
 
     this.element.appendChild(header);
+    this.element.appendChild(this.filterWrapEl);
     this.element.appendChild(this.bodyEl);
     this.element.appendChild(this.validationEl);
 
@@ -124,6 +178,8 @@ export class FileTree {
     this.recentProjects = recentProjects;
     if (isNewRoot) {
       this.expandedDirs.clear();
+      this.filterQuery = "";
+      this.filterInputEl.value = "";
       this.validationReport = null;
       this.renderValidationPanel();
     }
@@ -203,16 +259,21 @@ export class FileTree {
 
     if (!this.project) {
       this.headerTitleEl.textContent = "Workspace";
+      this.headerTitleEl.title = "No workspace open";
       this.countBadgeEl.hidden = true;
       this.newFileBtn.disabled = true;
       this.validateBtn.disabled = true;
       this.refreshBtn.disabled = true;
+      this.collapseBtn.disabled = true;
+      this.revealBtn.disabled = true;
+      this.closeWorkspaceBtn.disabled = true;
+      this.filterWrapEl.classList.add("hidden");
 
       const empty = document.createElement("div");
       empty.className = "sidebar-empty";
 
       const p = document.createElement("p");
-      p.textContent = "No project folder open.";
+      p.textContent = "No workspace open.";
       empty.appendChild(p);
 
       const openBtn = document.createElement("button");
@@ -223,14 +284,29 @@ export class FileTree {
       empty.appendChild(openBtn);
 
       if (this.recentProjects.length > 0) {
+        const recentHeader = document.createElement("div");
+        recentHeader.className = "recent-header-row";
+
         const recentTitle = document.createElement("div");
         recentTitle.className = "recent-section-title";
-        recentTitle.textContent = "Recent Projects";
-        empty.appendChild(recentTitle);
+        recentTitle.textContent = "Recent Workspaces";
+
+        const clearBtn = document.createElement("button");
+        clearBtn.type = "button";
+        clearBtn.className = "recent-clear-btn";
+        clearBtn.textContent = "Clear";
+        clearBtn.title = "Clear recent workspaces list";
+        clearBtn.addEventListener("click", () => this.callbacks.onClearRecentProjects());
+
+        recentHeader.append(recentTitle, clearBtn);
+        empty.appendChild(recentHeader);
 
         const list = document.createElement("div");
         list.className = "recent-list";
         for (const projPath of this.recentProjects.slice(0, 8)) {
+          const row = document.createElement("div");
+          row.className = "recent-row";
+
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "recent-item";
@@ -238,7 +314,16 @@ export class FileTree {
           btn.textContent = folderName;
           btn.title = projPath;
           btn.addEventListener("click", () => this.callbacks.onOpenProjectPath(projPath));
-          list.appendChild(btn);
+
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = "recent-remove-btn";
+          removeBtn.textContent = "×";
+          removeBtn.title = `Remove ${folderName} from recent workspaces`;
+          removeBtn.addEventListener("click", () => this.callbacks.onRemoveRecentProject(projPath));
+
+          row.append(btn, removeBtn);
+          list.appendChild(row);
         }
         empty.appendChild(list);
       }
@@ -254,12 +339,52 @@ export class FileTree {
     this.newFileBtn.disabled = false;
     this.validateBtn.disabled = false;
     this.refreshBtn.disabled = false;
+    this.collapseBtn.disabled = false;
+    this.revealBtn.disabled = false;
+    this.closeWorkspaceBtn.disabled = false;
+    this.filterWrapEl.classList.remove("hidden");
 
     if (this.project.tree.length === 0) {
       const none = document.createElement("div");
       none.className = "sidebar-empty";
       none.textContent = "No .md, .markdown, or .mdx files found.";
       this.bodyEl.appendChild(none);
+      return;
+    }
+
+    const q = this.filterQuery.trim().toLowerCase();
+    if (q) {
+      const matches = this.project.files.filter(
+        (f) => f.name.toLowerCase().includes(q) || f.relativePath.toLowerCase().includes(q),
+      );
+      if (matches.length === 0) {
+        const none = document.createElement("div");
+        none.className = "sidebar-empty";
+        none.textContent = `No files match "${this.filterQuery.trim()}".`;
+        this.bodyEl.appendChild(none);
+        return;
+      }
+      const flatList = document.createElement("ul");
+      flatList.className = "tree-list";
+      flatList.setAttribute("role", "tree");
+      for (const file of matches) {
+        const li = document.createElement("li");
+        li.className = "tree-item";
+        const isActive = file.path === this.activeFilePath;
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = isActive ? "tree-row tree-file active" : "tree-row tree-file";
+        row.style.paddingLeft = "12px";
+        row.title = file.relativePath;
+        const label = document.createElement("span");
+        label.className = "tree-label";
+        label.textContent = file.relativePath;
+        row.appendChild(label);
+        row.addEventListener("click", () => this.callbacks.onOpenFile(file.path));
+        li.appendChild(row);
+        flatList.appendChild(li);
+      }
+      this.bodyEl.appendChild(flatList);
       return;
     }
 

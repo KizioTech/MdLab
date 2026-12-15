@@ -190,6 +190,7 @@ class MarkdownLabApp {
       onNewFromTemplate: () => void this.openTemplateDialog(),
       onOpenFile: () => void this.openFileDialog(),
       onOpenFolder: () => void this.openFolderDialog(),
+      onCloseWorkspace: () => void this.closeProjectFolder(),
       onSelectRecentProject: (path) => void this.openProjectFolder(path, true),
       onSaveFile: () => void this.saveActiveTab(false),
       onOpenSample: () => void this.openSampleTab(),
@@ -210,7 +211,11 @@ class MarkdownLabApp {
 
     this.fileTree = new FileTree({
       onOpenFolder: () => void this.openFolderDialog(),
+      onCloseWorkspace: () => void this.closeProjectFolder(),
+      onRevealWorkspace: () => void this.revealActiveWorkspace(),
       onOpenProjectPath: (path) => void this.openProjectFolder(path, true),
+      onRemoveRecentProject: (path) => this.removeRecentProject(path),
+      onClearRecentProjects: () => this.clearRecentProjects(),
       onOpenFile: (path, line) => void this.openFileAndScroll(path, line),
       onCreateFileInProject: (rel) => void this.createFileInProject(rel),
       onNewFromTemplate: () => void this.openTemplateDialog(),
@@ -263,6 +268,8 @@ class MarkdownLabApp {
       onOrderedList: () => this.editor.toggleLinePrefix("1. "),
       onTaskList: () => this.editor.toggleLinePrefix("- [ ] "),
       onQuote: () => this.editor.toggleLinePrefix("> "),
+      onAlign: (align) => this.editor.applyAlignment(align),
+      onAlignFigure: () => this.editor.insertAlignedFigure("center"),
       onCodeBlock: () => this.openCodeDialog(),
       onTable: () => this.openTableDialog(),
       onEditTable: () => this.editTableAtCursor(),
@@ -1421,6 +1428,80 @@ class MarkdownLabApp {
       this.preview.showError(`Could not open project folder: ${String(err)}`);
       return false;
     }
+  }
+
+  private async closeProjectFolder(): Promise<void> {
+    if (!this.project) {
+      return;
+    }
+
+    const dirtyTabs = this.tabs.filter((t) => t.isDirty);
+    if (dirtyTabs.length > 0) {
+      const ok = await confirm(
+        `Discard unsaved changes in ${dirtyTabs.map((t) => t.name).join(", ")} and close workspace?`,
+        { title: "Close Workspace", kind: "warning" },
+      );
+      if (!ok) {
+        return;
+      }
+    }
+
+    this.recordCurrentSession();
+    this.project = null;
+    this.settings.lastProject = null;
+    this.tabs = [];
+    this.activeTabId = null;
+
+    this.fileTree.setProject(null, this.settings.recentProjects);
+    this.topBar.updateRecentProjects(this.settings.recentProjects, null);
+
+    this.editor.setState(this.editor.createState(""));
+    this.fileTree.setActiveFile(null);
+    this.tocSidebar.setItems([]);
+    this.preview.setWarnings([]);
+    void this.preview.updateHtml(
+      "<p><em>Workspace closed. Open another folder or press Ctrl+N to start a note.</em></p>",
+      this.getMathRenderConfig(),
+      null,
+      false,
+    );
+
+    if (this.settings.layoutPreset === "dashboard") {
+      await this.applyLayoutPreset(this.lastNonDashboardPreset, true);
+    }
+
+    this.refreshChrome();
+    await this.syncWatches();
+    await this.refreshProjectStylesheets();
+    this.scheduleSettingsSave();
+  }
+
+  private async revealActiveWorkspace(): Promise<void> {
+    if (!this.project) {
+      return;
+    }
+    try {
+      await invoke("open_folder_in_file_manager", { path: this.project.rootPath });
+    } catch (err) {
+      this.preview.showError(`Could not reveal workspace folder: ${String(err)}`);
+    }
+  }
+
+  private removeRecentProject(projectPath: string): void {
+    const norm = normalizePath(projectPath);
+    this.settings.recentProjects = this.settings.recentProjects.filter(
+      (p) => normalizePath(p) !== norm,
+    );
+    this.fileTree.setProject(this.project, this.settings.recentProjects);
+    this.topBar.updateRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
+    this.scheduleSettingsSave();
+  }
+
+  private clearRecentProjects(): void {
+    this.settings.recentProjects = this.project ? [this.project.rootPath] : [];
+    this.fileTree.setProject(this.project, this.settings.recentProjects);
+    this.topBar.updateRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
+    this.scheduleSettingsSave();
   }
 
   private async openFileAndScroll(path: string, line?: number): Promise<void> {

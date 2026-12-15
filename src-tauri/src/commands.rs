@@ -600,6 +600,18 @@ pub fn open_settings_folder() -> Result<(), AppError> {
     open_in_file_manager(&folder)
 }
 
+/// Opens a folder (such as the active workspace root) in the OS file manager.
+#[tauri::command]
+pub fn open_folder_in_file_manager(path: String) -> Result<(), AppError> {
+    let folder = PathBuf::from(&path);
+    if !folder.is_dir() {
+        return Err(AppError::InvalidPath(format!(
+            "Folder not found: {path}"
+        )));
+    }
+    open_in_file_manager(&folder)
+}
+
 /// Opens the OS Default Apps settings page so the user can set MarkdownLab as default for `.md` files.
 #[tauri::command]
 pub fn open_default_apps_settings() -> Result<(), AppError> {
