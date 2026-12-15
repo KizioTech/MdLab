@@ -3,16 +3,21 @@ mod error;
 pub mod frontmatter;
 pub mod math;
 mod normalize;
+pub mod structured;
 
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::{parse_document, Anchorizer, Arena, Options};
 use serde::{Deserialize, Serialize};
 
-use crate::callouts::{format_html_with_callouts, prepare_callouts_in_ast};
+use crate::callouts::{format_html_with_custom_nodes, prepare_callouts_in_ast};
 pub use crate::callouts::{default_callouts, CalloutDefinition};
 use crate::frontmatter::{parse_yaml_front_matter, render_front_matter_card, FrontMatterEntry};
 use crate::math::{extract_math_segments, restore_math_placeholders, MathSegment};
 use crate::normalize::normalize_pre_attributes;
+use crate::structured::prepare_structured_blocks_in_ast;
+pub use crate::structured::{
+    default_structured_blocks, StructuredBlockConfig, StructuredBlockIssue,
+};
 pub use error::RenderError;
 
 #[derive(Debug, Clone, Serialize)]
@@ -32,6 +37,7 @@ pub struct RenderResult {
     pub math_segments: Vec<MathSegment>,
     pub toc: Vec<TocItem>,
     pub front_matter: Vec<FrontMatterEntry>,
+    pub structured_issues: Vec<StructuredBlockIssue>,
     pub word_count: usize,
     pub char_count: usize,
     pub line_count: usize,
@@ -62,6 +68,8 @@ pub struct RenderOptions {
     pub math_output: MathOutputMode,
     /// Configurable list of blockquote callout definitions (`> [!TAG]`).
     pub callouts: Vec<CalloutDefinition>,
+    /// Configurable YAML-backed fenced code block types validated against JSON Schemas.
+    pub structured_blocks: Vec<StructuredBlockConfig>,
 }
 
 impl Default for RenderOptions {
@@ -71,6 +79,7 @@ impl Default for RenderOptions {
             emit_source_positions: true,
             math_output: MathOutputMode::Placeholder,
             callouts: default_callouts(),
+            structured_blocks: default_structured_blocks(),
         }
     }
 }
@@ -87,6 +96,7 @@ impl RenderOptions {
             emit_source_positions: false,
             math_output: MathOutputMode::Html,
             callouts: default_callouts(),
+            structured_blocks: default_structured_blocks(),
         }
     }
 }
@@ -122,9 +132,7 @@ pub fn render_markdown_with_options(
     options: &RenderOptions,
 ) -> Result<RenderResult, RenderError> {
     let extracted = extract_math_segments(source);
-    if options.math_output == MathOutputMode::Html && !extracted.segments.is_empty() {
-        return Err(RenderError::MathEngineUnavailable);
-    }
+    let mut math_segments = extracted.segments;
 
     let comrak_options = build_comrak_options(options);
     let arena = Arena::new();
@@ -134,12 +142,30 @@ pub fn render_markdown_with_options(
     let toc = extract_toc(root);
 
     let callout_meta = prepare_callouts_in_ast(&arena, root, &options.callouts, &comrak_options)?;
+    let mut structured_issues = Vec::new();
+    let structured_meta = prepare_structured_blocks_in_ast(
+        root,
+        &options.structured_blocks,
+        &comrak_options,
+        &mut math_segments,
+        &mut structured_issues,
+    )?;
+
+    if options.math_output == MathOutputMode::Html && !math_segments.is_empty() {
+        return Err(RenderError::MathEngineUnavailable);
+    }
 
     let mut raw_html = String::new();
-    format_html_with_callouts(root, &comrak_options, callout_meta, &mut raw_html)?;
+    format_html_with_custom_nodes(
+        root,
+        &comrak_options,
+        callout_meta,
+        structured_meta,
+        &mut raw_html,
+    )?;
     let raw_html = normalize_pre_attributes(&raw_html);
 
-    let with_math = restore_math_placeholders(&raw_html, &extracted.segments);
+    let with_math = restore_math_placeholders(&raw_html, &math_segments);
     let fm_card = render_front_matter_card(&front_matter);
     let html = if fm_card.is_empty() {
         with_math
@@ -157,9 +183,10 @@ pub fn render_markdown_with_options(
 
     Ok(RenderResult {
         html,
-        math_segments: extracted.segments,
+        math_segments,
         toc,
         front_matter,
+        structured_issues,
         word_count,
         char_count,
         line_count,
@@ -396,5 +423,102 @@ A paragraph in between.
         assert!(res.html.contains("<span class=\"callout-badge\">Claim</span><span class=\"callout-title-text\">Main claim</span>"));
         assert!(res.html.contains("<ul"));
         assert!(res.html.contains("data-math-tex=\"x^2\""));
+    }
+
+    #[test]
+    fn renders_valid_quiz_block_with_math_in_question_options_and_explanation() {
+        let md = "\
+Intro math $a + b$.
+
+```quiz
+id: diff-power-rule-1
+type: single-choice
+question: |
+  What is $\\frac{d}{dx}x^2$?
+options:
+  - $x$
+  - $2x$
+  - $x^2$
+answer: 2
+points: 2
+hint: Use the power rule $nx^{n-1}$.
+explanation: |
+  With $n = 2$, we get $2x$.
+```
+";
+        let options = RenderOptions {
+            allow_raw_html: false,
+            ..RenderOptions::default()
+        };
+        let res = render_markdown_with_options(md, &options).expect("render should succeed");
+        assert!(res.structured_issues.is_empty(), "{:?}", res.structured_issues);
+        assert!(res.html.contains("class=\"mdlab-quiz\""));
+        assert!(res.html.contains("data-quiz-id=\"diff-power-rule-1\""));
+        assert!(res.html.contains("data-quiz-type=\"single-choice\""));
+        assert!(res.html.contains("2 pts"));
+        assert!(res.html.contains("data-math-tex=\"\\frac{d}{dx}x^2\""));
+        assert!(res.html.contains("data-math-tex=\"2x\""));
+        assert!(res.html.contains("data-math-tex=\"nx^{n-1}\""));
+        assert!(res.html.contains("data-math-tex=\"n = 2\""));
+        assert_eq!(res.math_segments.len(), 8);
+    }
+
+    #[test]
+    fn renders_inline_errors_for_invalid_quiz_blocks() {
+        let md = "\
+```quiz
+id: bad-q
+type: single-choice
+question: Pick one.
+options:
+  - $a$
+  - $b$
+answer: 5
+```
+
+```quiz
+id: [unclosed
+```
+";
+        let res = render_markdown(md).expect("render should succeed with inline errors");
+        assert_eq!(res.structured_issues.len(), 2);
+        assert!(res.html.contains("class=\"mdlab-structured-error\""));
+        assert!(res.html.contains("answer 5 is outside the 2 options"));
+        assert!(res.html.contains("YAML syntax error"));
+        assert!(res.math_segments.is_empty());
+    }
+
+    #[test]
+    fn supports_configurable_structured_block_tags_and_custom_schemas() {
+        let schema = r#"{
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["front", "back"],
+          "properties": {
+            "front": { "type": "string", "minLength": 1 },
+            "back": { "type": "string", "minLength": 1 }
+          }
+        }"#;
+        let md = "\
+```flashcard
+front: Derivative of $\\sin x$
+back: $\\cos x$
+```
+
+```flashcard
+front: Missing back field
+```
+";
+        let options = RenderOptions {
+            structured_blocks: vec![StructuredBlockConfig::new("flashcard", schema)],
+            ..RenderOptions::default()
+        };
+        let res = render_markdown_with_options(md, &options).expect("render should succeed");
+        assert!(res.html.contains("class=\"mdlab-structured-block mdlab-structured-flashcard\""));
+        assert!(res.html.contains("data-math-tex=\"\\sin x\""));
+        assert!(res.html.contains("data-math-tex=\"\\cos x\""));
+        assert_eq!(res.structured_issues.len(), 1);
+        assert!(res.html.contains("Invalid <code>flashcard</code> block"));
     }
 }

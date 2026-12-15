@@ -1591,6 +1591,165 @@ details.callout:not([open]) > summary.callout-title {
   --callout-bg: var(--callout-caution-bg);
 }
 
+/* Structured Fenced Blocks (Quiz & Custom Schemas) */
+.mdlab-quiz,
+.mdlab-structured-block {
+  margin: 1.15em 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-elevated);
+}
+
+.mdlab-quiz-header,
+.mdlab-structured-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.mdlab-quiz-badge,
+.mdlab-structured-header {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.mdlab-quiz-id {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.mdlab-quiz-points {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.mdlab-quiz-question > :first-child {
+  margin-top: 0;
+}
+
+.mdlab-quiz-options,
+.mdlab-quiz-pairs {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.mdlab-quiz-option,
+.mdlab-quiz-pair {
+  margin: 4px 0;
+}
+
+.mdlab-quiz-true-false {
+  display: flex;
+  gap: 10px;
+  padding-left: 0;
+}
+
+.mdlab-quiz-choice {
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface);
+  font-size: 13px;
+}
+
+.mdlab-quiz-input-hint {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-style: italic;
+  margin: 6px 0;
+}
+
+.mdlab-quiz-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+
+.mdlab-quiz-pairs {
+  padding-left: 0;
+}
+
+.mdlab-quiz-hint,
+.mdlab-quiz-answer,
+.mdlab-quiz-explanation {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface);
+  font-size: 13px;
+}
+
+.mdlab-quiz-hint > summary,
+.mdlab-quiz-answer > summary,
+.mdlab-quiz-explanation > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mdlab-quiz-detail-body {
+  margin-top: 6px;
+}
+
+.mdlab-quiz-detail-body > :first-child {
+  margin-top: 0;
+}
+
+.mdlab-quiz-detail-body > :last-child {
+  margin-bottom: 0;
+}
+
+.mdlab-structured-error {
+  margin: 1.15em 0;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--danger);
+  border-left: 4px solid var(--danger);
+  background-color: var(--danger-soft);
+}
+
+.mdlab-structured-error-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--danger);
+  margin-bottom: 6px;
+}
+
+.mdlab-structured-error-list {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  font-size: 13px;
+}
+
+.mdlab-structured-fields {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.mdlab-structured-fields > dt {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mdlab-structured-fields > dd {
+  margin: 0;
+}
+
 /* Fenced Code Block Chrome + Themeable Syntax Highlighting */
 .code-block-shell {
   margin: 1.1em 0;

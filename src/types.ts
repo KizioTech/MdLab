@@ -36,11 +36,18 @@ export interface FrontMatterEntry {
   isList: boolean;
 }
 
+export interface StructuredBlockIssue {
+  language: string;
+  line: number;
+  message: string;
+}
+
 export interface RenderResult {
   html: string;
   mathSegments: MathSegment[];
   toc: TocItem[];
   frontMatter: FrontMatterEntry[];
+  structuredIssues: StructuredBlockIssue[];
   wordCount: number;
   charCount: number;
   lineCount: number;

@@ -104,6 +104,15 @@ details.callout:not([open]) > summary.callout-title { margin-bottom: 0; }
 .callout-important, .callout-theorem { border-left-color: #7c3aed; background: rgba(124,58,237,0.1); }
 .callout-definition { border-left-color: #0284c7; background: rgba(2,132,199,0.09); }
 .callout-proof { border-left-color: #64748b; background: rgba(100,116,139,0.09); }
+.mdlab-quiz, .mdlab-structured-block { margin: 1.1em 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.mdlab-quiz-header, .mdlab-structured-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+.mdlab-quiz-badge, .mdlab-structured-header { font-weight: 700; text-transform: uppercase; color: var(--accent); }
+.mdlab-quiz-id { font-family: monospace; font-size: 11px; color: var(--muted); }
+.mdlab-quiz-points { margin-left: auto; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(37,99,235,0.1); color: var(--accent); }
+.mdlab-quiz-hint, .mdlab-quiz-answer, .mdlab-quiz-explanation { margin-top: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 13px; }
+.mdlab-quiz-hint > summary, .mdlab-quiz-answer > summary, .mdlab-quiz-explanation > summary { cursor: pointer; font-weight: 600; }
+.mdlab-structured-error { margin: 1.1em 0; padding: 12px 14px; border: 1px solid #dc2626; border-left: 4px solid #dc2626; border-radius: 8px; background: rgba(220,38,38,0.08); }
+.mdlab-structured-error-title { font-weight: 700; color: #dc2626; margin-bottom: 6px; }
 .mdlab-math-display { display: block; text-align: center; margin: 1em 0; }
 .katex-html { display: none; }
 .mdlab-table-toolbar, .preview-insert-table-btn { display: none !important; }

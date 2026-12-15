@@ -10,6 +10,7 @@ use comrak::{Arena, Options};
 use serde::{Deserialize, Serialize};
 
 use crate::math::{is_math_placeholder, is_math_placeholder_open};
+use crate::structured::StructuredRenderMeta;
 
 /// Definition of a configurable blockquote callout (`> [!TAG]`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +78,7 @@ pub(crate) struct CalloutRenderMeta {
 #[derive(Default)]
 struct AstRenderState {
     callouts: HashMap<usize, CalloutRenderMeta>,
+    structured: HashMap<usize, StructuredRenderMeta>,
 }
 
 thread_local! {
@@ -112,15 +114,19 @@ pub(crate) fn prepare_callouts_in_ast<'a>(
 
 const BODY_TRIM_MARKER: &str = "<!--mdlab-callout-body-->\n";
 
-/// Formats a prepared AST into HTML, rendering callout nodes with custom markup.
-pub(crate) fn format_html_with_callouts<'a>(
+/// Formats a prepared AST into HTML, rendering callout and structured block nodes with custom markup.
+pub(crate) fn format_html_with_custom_nodes<'a>(
     root: &'a AstNode<'a>,
     comrak_options: &Options<'_>,
     callouts: HashMap<usize, CalloutRenderMeta>,
+    structured: HashMap<usize, StructuredRenderMeta>,
     output: &mut String,
 ) -> io::Result<()> {
     AST_RENDER_STATE.with(|slot| {
-        *slot.borrow_mut() = Some(AstRenderState { callouts });
+        *slot.borrow_mut() = Some(AstRenderState {
+            callouts,
+            structured,
+        });
     });
     let _guard = RenderStateGuard;
     let mut bytes = Vec::new();
@@ -174,6 +180,20 @@ fn format_node_with_callouts<'a>(
             });
             if let Some(meta) = meta {
                 return render_callout_node(context, node, &meta, entering);
+            }
+        }
+        NodeValue::CodeBlock(_) => {
+            let meta = AST_RENDER_STATE.with(|slot| {
+                slot.borrow()
+                    .as_ref()
+                    .and_then(|state| state.structured.get(&node_key(node)).cloned())
+            });
+            if let Some(meta) = meta {
+                if entering {
+                    context.cr()?;
+                    writeln!(context, "{}", meta.html_body)?;
+                }
+                return Ok(ChildRendering::Skip);
             }
         }
         NodeValue::HtmlBlock(ref hb) if entering && is_math_placeholder(&hb.literal) => {

@@ -34,6 +34,11 @@ pub fn escape_html(input: &str) -> String {
 /// Scans Markdown for `$...$`, `$$...$$`, `\(...\)`, and `\[...\]` outside code blocks/spans,
 /// replacing them with HTML placeholders that survive `comrak` untouched.
 pub fn extract_math_segments(source: &str) -> ExtractedMath {
+    extract_math_segments_with_offset(source, 0)
+}
+
+/// Like [`extract_math_segments`], starting placeholder IDs at `start_id`.
+pub fn extract_math_segments_with_offset(source: &str, start_id: usize) -> ExtractedMath {
     let bytes = source.as_bytes();
     let len = bytes.len();
     let mut out = String::with_capacity(len);
@@ -130,7 +135,7 @@ pub fn extract_math_segments(source: &str) -> ExtractedMath {
                 if let Some((end_idx, inner)) = find_closing_delim(source, i + 2, "\\]") {
                     let trimmed = inner.trim();
                     if !trimmed.is_empty() {
-                        let id = push_segment(&mut segments, trimmed, true);
+                        let id = push_segment(&mut segments, start_id, trimmed, true);
                         push_placeholder(&mut out, id);
                         i = end_idx;
                         continue;
@@ -142,7 +147,7 @@ pub fn extract_math_segments(source: &str) -> ExtractedMath {
                 if let Some((end_idx, inner)) = find_closing_inline_delim(source, i + 2, "\\)") {
                     let trimmed = inner.trim();
                     if !trimmed.is_empty() {
-                        let id = push_segment(&mut segments, trimmed, false);
+                        let id = push_segment(&mut segments, start_id, trimmed, false);
                         push_placeholder(&mut out, id);
                         i = end_idx;
                         continue;
@@ -156,7 +161,7 @@ pub fn extract_math_segments(source: &str) -> ExtractedMath {
             if let Some((end_idx, inner)) = find_closing_dollars_display(source, i + 2) {
                 let trimmed = inner.trim();
                 if !trimmed.is_empty() {
-                    let id = push_segment(&mut segments, trimmed, true);
+                    let id = push_segment(&mut segments, start_id, trimmed, true);
                     push_placeholder(&mut out, id);
                     i = end_idx;
                     continue;
@@ -167,7 +172,7 @@ pub fn extract_math_segments(source: &str) -> ExtractedMath {
         // $ ... $ inline math (Pandoc-style rules to avoid false positives on currency like $5 and $10)
         if bytes[i] == b'$' {
             if let Some((end_idx, inner)) = find_closing_inline_dollar(source, i + 1) {
-                let id = push_segment(&mut segments, inner, false);
+                let id = push_segment(&mut segments, start_id, inner, false);
                 push_placeholder(&mut out, id);
                 i = end_idx;
                 continue;
@@ -254,8 +259,13 @@ pub fn restore_math_placeholders(html: &str, segments: &[MathSegment]) -> String
     result
 }
 
-fn push_segment(segments: &mut Vec<MathSegment>, tex: &str, display: bool) -> usize {
-    let id = segments.len();
+fn push_segment(
+    segments: &mut Vec<MathSegment>,
+    start_id: usize,
+    tex: &str,
+    display: bool,
+) -> usize {
+    let id = start_id + segments.len();
     segments.push(MathSegment {
         id,
         tex: tex.to_owned(),
