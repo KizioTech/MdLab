@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use mdlab_content::{validate_workspace, Severity, WorkspaceValidationOptions};
+use mdlab_content::{
+    validate_workspace, LintRule, LintRuleConfig, Severity, WorkspaceValidationOptions,
+};
 use mdlab_render::{
     render_markdown_with_options, MathEngineConfig, MathOutputMode, RawHtmlPolicy, RenderOptions,
 };
@@ -74,6 +76,36 @@ fn run_validate(args: &[String]) -> ExitCode {
                     Ok(bytes) => options.max_image_bytes = bytes,
                     Err(_) => {
                         eprintln!("Invalid --max-image-bytes integer '{val}'");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            "--no-lint" => {
+                i += 1;
+                let Some(val) = args.get(i) else {
+                    eprintln!("Missing value for --no-lint");
+                    return ExitCode::from(2);
+                };
+                match val.as_str() {
+                    "all" => options.lint_rules = LintRuleConfig::all_disabled(),
+                    "h1-in-body" => options.lint_rules.set_rule(LintRule::H1InBody, false),
+                    "skipped-heading-levels" | "skipped-headings" => {
+                        options
+                            .lint_rules
+                            .set_rule(LintRule::SkippedHeadingLevels, false);
+                    }
+                    "missing-description" => {
+                        options
+                            .lint_rules
+                            .set_rule(LintRule::MissingDescription, false);
+                    }
+                    "orphan-solution" => {
+                        options.lint_rules.set_rule(LintRule::OrphanSolution, false);
+                    }
+                    other => {
+                        eprintln!(
+                            "Unknown --no-lint rule '{other}' (expected h1-in-body|skipped-heading-levels|missing-description|orphan-solution|all)"
+                        );
                         return ExitCode::from(2);
                     }
                 }
@@ -251,7 +283,7 @@ fn print_usage() {
     println!(
         "mdlab — MarkdownLab content validation and rendering CLI\n\n\
          USAGE:\n  \
-           mdlab validate <folder-or-file> [--frontmatter-schema <path>] [--quiz-schema <path>] [--raw-html allow|warn|reject] [--json]\n  \
+           mdlab validate <folder-or-file> [--frontmatter-schema <path>] [--quiz-schema <path>] [--raw-html allow|warn|reject] [--max-image-bytes <n>] [--no-lint <rule|all>] [--json]\n  \
            mdlab render <file> [--publishing|--editor] [--math-engine placeholder|katex|mathjax] [--raw-html allow|warn|reject|escape]"
     );
 }

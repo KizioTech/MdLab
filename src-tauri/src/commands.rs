@@ -20,9 +20,10 @@ use crate::render::{self, RenderResult};
 use crate::tex::detect::{detect_tex_installation, TexDetectionResult};
 use crate::tex::render::{render_tex_batch, TexCacheState, TexRenderItem, TexRenderOutput};
 use mdlab_content::{
-    collect_existing_document_ids, list_document_templates, scaffold_document, validate_workspace,
-    DocumentTemplateInfo, ScaffoldDocumentRequest, ScaffoldedDocument, WorkspaceValidationOptions,
-    WorkspaceValidationReport,
+    check_document_images, collect_existing_document_ids, lint_document, list_document_templates,
+    scaffold_document, validate_workspace, DocumentTemplateInfo, LintRuleConfig,
+    ScaffoldDocumentRequest, ScaffoldedDocument, WorkspaceIssue, WorkspaceValidationOptions,
+    WorkspaceValidationReport, DEFAULT_MAX_IMAGE_BYTES,
 };
 
 const BUNDLED_SAMPLE_MD: &str = include_str!("../../sample.md");
@@ -383,6 +384,7 @@ pub async fn create_document_from_template(
 pub async fn validate_project(
     root_path: String,
     raw_html_policy: Option<String>,
+    lint_rules: Option<LintRuleConfig>,
 ) -> Result<WorkspaceValidationReport, AppError> {
     tokio::task::spawn_blocking(move || {
         let policy = match raw_html_policy
@@ -397,12 +399,37 @@ pub async fn validate_project(
         };
         let opts = WorkspaceValidationOptions {
             raw_html_policy: policy,
+            lint_rules: lint_rules.unwrap_or_default(),
             ..WorkspaceValidationOptions::default()
         };
         validate_workspace(Path::new(&root_path), &opts).map_err(AppError::from)
     })
     .await
     .map_err(|err| AppError::TaskJoin(err.to_string()))?
+}
+
+/// Runs live image checks and authoring lint rules on the active document for the editor preview.
+#[tauri::command]
+pub async fn check_document_diagnostics(
+    markdown: String,
+    file_path: Option<String>,
+    project_root: Option<String>,
+    lint_rules: Option<LintRuleConfig>,
+) -> Result<Vec<WorkspaceIssue>, AppError> {
+    tokio::task::spawn_blocking(move || {
+        let file_label = file_path.as_deref().unwrap_or("untitled.md");
+        let rules = lint_rules.unwrap_or_default();
+        let mut issues = check_document_images(
+            &markdown,
+            file_path.as_deref().map(Path::new),
+            project_root.as_deref().map(Path::new),
+            DEFAULT_MAX_IMAGE_BYTES,
+        );
+        issues.extend(lint_document(&markdown, file_label, &rules));
+        issues
+    })
+    .await
+    .map_err(|err| AppError::TaskJoin(err.to_string()))
 }
 
 /// Loads project-supplied preview and print stylesheets (via overrides or `mdlab.json`).

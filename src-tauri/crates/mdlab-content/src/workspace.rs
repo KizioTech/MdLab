@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
 use crate::frontmatter::{extract_front_matter_id, validate_front_matter_with_schema};
+use crate::lint::{lint_ast, LintRuleConfig};
 
 const SKIPPED_DIRS: &[&str] = &[
     ".git",
@@ -88,6 +89,7 @@ pub struct WorkspaceValidationOptions {
     pub raw_html_policy: RawHtmlPolicy,
     pub require_image_alt_text: bool,
     pub max_image_bytes: u64,
+    pub lint_rules: LintRuleConfig,
 }
 
 impl Default for WorkspaceValidationOptions {
@@ -98,6 +100,7 @@ impl Default for WorkspaceValidationOptions {
             raw_html_policy: RawHtmlPolicy::Allow,
             require_image_alt_text: true,
             max_image_bytes: DEFAULT_MAX_IMAGE_BYTES,
+            lint_rules: LintRuleConfig::default(),
         }
     }
 }
@@ -281,6 +284,9 @@ pub fn validate_workspace(
             options,
             &mut issues,
         );
+
+        // 5. Authoring lint rules
+        issues.extend(lint_ast(ast, &doc.source, &doc.rel_path, &options.lint_rules));
     }
 
     let error_count = issues
@@ -865,6 +871,52 @@ mod tests {
         assert_eq!(large_issues[0].severity, Severity::Warning);
         assert_eq!(large_issues[0].kind, WorkspaceIssueKind::ImageCheck);
         assert!(large_issues[0].message.contains("large"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workspace_validation_runs_switchable_authoring_lint_rules() {
+        let root = temp_workspace("authoring_lint");
+        let md = "\
+---
+id: lint-doc
+title: Lint Test
+type: concept
+domain: mathematics
+topic: calculus
+level: introductory
+status: draft
+---
+
+# Body Heading
+
+#### Skipped Deep Heading
+
+> [!SOLUTION]
+> Answer without question
+";
+        std::fs::write(root.join("lint.md"), md).expect("write lint doc");
+
+        let report_on = validate_workspace(&root, &WorkspaceValidationOptions::default())
+            .expect("validate with lint on");
+        let lint_msgs: Vec<&str> = report_on
+            .issues
+            .iter()
+            .filter(|i| i.kind == WorkspaceIssueKind::AuthoringLint)
+            .map(|i| i.message.as_str())
+            .collect();
+        assert_eq!(lint_msgs.len(), 4, "expected 4 lint warnings, got {lint_msgs:?}");
+
+        let opts_off = WorkspaceValidationOptions {
+            lint_rules: LintRuleConfig::all_disabled(),
+            ..Default::default()
+        };
+        let report_off = validate_workspace(&root, &opts_off).expect("validate with lint off");
+        assert!(report_off
+            .issues
+            .iter()
+            .all(|i| i.kind != WorkspaceIssueKind::AuthoringLint));
 
         let _ = std::fs::remove_dir_all(&root);
     }

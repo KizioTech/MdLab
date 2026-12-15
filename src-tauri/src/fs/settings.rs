@@ -73,6 +73,8 @@ pub struct AppSettings {
     pub math_engine: String,
     pub builtin_math_engine: String,
     pub raw_html_policy: String,
+    #[serde(default)]
+    pub lint_rules: mdlab_content::LintRuleConfig,
     pub global_preview_stylesheet: String,
     pub global_print_stylesheet: String,
     pub global_macros: String,
@@ -108,6 +110,7 @@ impl Default for AppSettings {
             math_engine: "builtin".to_owned(),
             builtin_math_engine: "katex".to_owned(),
             raw_html_policy: "allow".to_owned(),
+            lint_rules: mdlab_content::LintRuleConfig::default(),
             global_preview_stylesheet: String::new(),
             global_print_stylesheet: String::new(),
             global_macros: String::new(),

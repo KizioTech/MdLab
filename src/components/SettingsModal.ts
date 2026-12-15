@@ -3,6 +3,7 @@ import type {
   BuiltinMathEngine,
   FontFamilyChoice,
   LayoutPreset,
+  LintRuleConfig,
   MathEngineMode,
   RawHtmlPolicy,
   TexDetectionResult,
@@ -37,6 +38,7 @@ export interface SettingsPatch {
   autosave: boolean;
   loadRemoteImages: boolean;
   rawHtmlPolicy: RawHtmlPolicy;
+  lintRules: LintRuleConfig;
   previewStylesheet: string;
   printStylesheet: string;
   resolvedThemeKey: string;
@@ -148,6 +150,10 @@ export class SettingsModal {
   // Editor inputs
   private readonly autosaveInput: HTMLInputElement;
   private readonly editorSizeInput: HTMLInputElement;
+  private readonly lintH1Input: HTMLInputElement;
+  private readonly lintSkippedHeadingInput: HTMLInputElement;
+  private readonly lintMissingDescInput: HTMLInputElement;
+  private readonly lintOrphanSolutionInput: HTMLInputElement;
 
   // Preview inputs
   private readonly fontSelect: HTMLSelectElement;
@@ -341,7 +347,43 @@ export class SettingsModal {
       "Measured in pixels. CodeMirror inherits this size.",
       this.sizeControl(this.editorSizeInput, "px"),
     );
-    editor.appendChild(editorRow);
+
+    const lintGroup = document.createElement("div");
+    lintGroup.className = "settings-group";
+    const makeCheckbox = (): HTMLInputElement => {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      return cb;
+    };
+    this.lintH1Input = makeCheckbox();
+    this.addRow(
+      lintGroup,
+      "Lint: H1 inside body",
+      "Warn when an H1 (`#`) heading appears in the Markdown body.",
+      this.lintH1Input,
+    );
+    this.lintSkippedHeadingInput = makeCheckbox();
+    this.addRow(
+      lintGroup,
+      "Lint: Skipped heading levels",
+      "Warn when headings skip levels (for example H2 directly to H4).",
+      this.lintSkippedHeadingInput,
+    );
+    this.lintMissingDescInput = makeCheckbox();
+    this.addRow(
+      lintGroup,
+      "Lint: Missing description",
+      "Warn when front matter omits a non-empty description.",
+      this.lintMissingDescInput,
+    );
+    this.lintOrphanSolutionInput = makeCheckbox();
+    this.addRow(
+      lintGroup,
+      "Lint: SOLUTION without QUESTION",
+      "Warn when a [!SOLUTION] callout has no preceding [!QUESTION].",
+      this.lintOrphanSolutionInput,
+    );
+    editor.append(editorRow, lintGroup);
 
     // --- PREVIEW ---
     const preview = this.makePanel("preview", "Preview");
@@ -634,6 +676,11 @@ export class SettingsModal {
     this.lineHeightInput.value = String(params.settings.lineHeight);
     this.contentWidthInput.value = String(params.settings.contentWidth);
     this.autosaveInput.checked = params.settings.autosave;
+    const lint = params.settings.lintRules;
+    this.lintH1Input.checked = lint?.h1InBody !== false;
+    this.lintSkippedHeadingInput.checked = lint?.skippedHeadingLevels !== false;
+    this.lintMissingDescInput.checked = lint?.missingDescription !== false;
+    this.lintOrphanSolutionInput.checked = lint?.orphanSolution !== false;
     this.loadRemoteInput.checked = params.settings.loadRemoteImages !== false;
     this.rawHtmlPolicySelect.value = params.settings.rawHtmlPolicy ?? "allow";
     this.populateThemeColorPickers();
@@ -824,6 +871,10 @@ export class SettingsModal {
     } else if (this.activeSection === "editor") {
       this.autosaveInput.checked = false;
       this.editorSizeInput.value = "14";
+      this.lintH1Input.checked = true;
+      this.lintSkippedHeadingInput.checked = true;
+      this.lintMissingDescInput.checked = true;
+      this.lintOrphanSolutionInput.checked = true;
     } else if (this.activeSection === "preview") {
       this.fontSelect.value = "sans";
       this.previewSizeInput.value = "16";
@@ -901,6 +952,12 @@ export class SettingsModal {
       autosave: this.autosaveInput.checked,
       loadRemoteImages: preview.loadRemoteImages,
       rawHtmlPolicy: preview.rawHtmlPolicy,
+      lintRules: {
+        h1InBody: this.lintH1Input.checked,
+        skippedHeadingLevels: this.lintSkippedHeadingInput.checked,
+        missingDescription: this.lintMissingDescInput.checked,
+        orphanSolution: this.lintOrphanSolutionInput.checked,
+      },
       previewStylesheet: this.previewCssInput.value.trim(),
       printStylesheet: this.printCssInput.value.trim(),
       resolvedThemeKey,

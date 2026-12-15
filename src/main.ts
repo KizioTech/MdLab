@@ -45,6 +45,7 @@ import type {
   ThemeId,
   TocItem,
   ViewMode,
+  WorkspaceIssue,
   WorkspaceValidationReport,
 } from "./types";
 
@@ -150,6 +151,12 @@ class MarkdownLabApp {
     mathEngine: "builtin",
     builtinMathEngine: "katex",
     rawHtmlPolicy: "allow",
+    lintRules: {
+      h1InBody: true,
+      skippedHeadingLevels: true,
+      missingDescription: true,
+      orphanSolution: true,
+    },
     globalPreviewStylesheet: "",
     globalPrintStylesheet: "",
     globalMacros: "",
@@ -788,6 +795,7 @@ class MarkdownLabApp {
     const prevThemeMode = document.documentElement.dataset.themeMode;
     const prevLoadRemote = this.settings.loadRemoteImages;
     const prevRawHtmlPolicy = this.settings.rawHtmlPolicy;
+    const prevLintRules = JSON.stringify(this.settings.lintRules ?? null);
 
     this.settings.mathEngine = patch.mathEngine;
     this.settings.builtinMathEngine = patch.builtinMathEngine;
@@ -816,6 +824,7 @@ class MarkdownLabApp {
     this.settings.autosave = patch.autosave;
     this.settings.loadRemoteImages = patch.loadRemoteImages;
     this.settings.rawHtmlPolicy = patch.rawHtmlPolicy;
+    this.settings.lintRules = patch.lintRules;
     if (Object.keys(patch.themeOverrides).length > 0) {
       this.settings.themeOverrides[patch.resolvedThemeKey] = patch.themeOverrides;
     } else {
@@ -837,11 +846,13 @@ class MarkdownLabApp {
     void this.refreshProjectStylesheets();
     const active = this.getActiveTab();
     const themeModeChanged = prevThemeMode !== document.documentElement.dataset.themeMode;
+    const lintChanged = prevLintRules !== JSON.stringify(this.settings.lintRules ?? null);
     if (
       active &&
       (themeModeChanged ||
         prevLoadRemote !== patch.loadRemoteImages ||
-        prevRawHtmlPolicy !== patch.rawHtmlPolicy)
+        prevRawHtmlPolicy !== patch.rawHtmlPolicy ||
+        lintChanged)
     ) {
       void this.renderNow(active.content);
     }
@@ -1428,6 +1439,7 @@ class MarkdownLabApp {
       const report = await invoke<WorkspaceValidationReport>("validate_project", {
         rootPath: this.project.rootPath,
         rawHtmlPolicy: this.settings.rawHtmlPolicy,
+        lintRules: this.settings.lintRules ?? null,
       });
       this.fileTree.setValidationReport(report);
     } catch (err) {
@@ -1616,17 +1628,29 @@ class MarkdownLabApp {
     const seq = ++this.renderSeq;
     const activeTab = this.getActiveTab();
     try {
-      const result = await invoke<RenderResult>("render_markdown", {
-        markdown,
-        rawHtmlPolicy: this.settings.rawHtmlPolicy,
-        filePath: activeTab?.path ?? activeTab?.name ?? null,
-      });
+      const [result, diagnostics] = await Promise.all([
+        invoke<RenderResult>("render_markdown", {
+          markdown,
+          rawHtmlPolicy: this.settings.rawHtmlPolicy,
+          filePath: activeTab?.path ?? activeTab?.name ?? null,
+        }),
+        invoke<WorkspaceIssue[]>("check_document_diagnostics", {
+          markdown,
+          filePath: activeTab?.path ?? activeTab?.name ?? null,
+          projectRoot: this.project?.rootPath ?? null,
+          lintRules: this.settings.lintRules ?? null,
+        }).catch(() => [] as WorkspaceIssue[]),
+      ]);
       if (seq !== this.renderSeq) {
         return;
       }
       this.currentToc = result.toc;
       this.tocSidebar.setItems(result.toc);
-      this.preview.setWarnings(result.rawHtmlWarnings.map((w) => w.message));
+      const previewWarnings = [
+        ...result.rawHtmlWarnings.map((w) => w.message),
+        ...diagnostics.map((d) => (d.line ? `Line ${d.line}: ${d.message}` : d.message)),
+      ];
+      this.preview.setWarnings(previewWarnings);
       const mathCfg = this.getMathRenderConfig();
       mathCfg.segmentLines = new Map(result.mathSegments.map((s) => [s.id, s.line]));
       const baseDir = this.getActiveBaseDir();

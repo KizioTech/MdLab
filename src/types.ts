@@ -156,6 +156,13 @@ export interface ProjectSession {
   activeTab: string | null;
 }
 
+export interface LintRuleConfig {
+  h1InBody: boolean;
+  skippedHeadingLevels: boolean;
+  missingDescription: boolean;
+  orphanSolution: boolean;
+}
+
 export interface ProjectStyleConfig {
   previewStylesheet: string;
   printStylesheet: string;
@@ -212,6 +219,7 @@ export interface AppSettings {
   mathEngine: MathEngineMode;
   builtinMathEngine: BuiltinMathEngine;
   rawHtmlPolicy: RawHtmlPolicy;
+  lintRules?: LintRuleConfig;
   globalPreviewStylesheet: string;
   globalPrintStylesheet: string;
   globalMacros: string;
