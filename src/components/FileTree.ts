@@ -5,6 +5,7 @@ export interface FileTreeCallbacks {
   onOpenProjectPath: (path: string) => void;
   onOpenFile: (path: string, line?: number) => void;
   onCreateFileInProject: (relativeName: string) => void;
+  onNewFromTemplate: () => void;
   onRefreshProject: () => void;
   onValidateProject: () => void;
 }
@@ -18,6 +19,7 @@ export class FileTree {
   private readonly headerTitleEl: HTMLElement;
   private readonly countBadgeEl: HTMLElement;
   private readonly newFileBtn: HTMLButtonElement;
+  private readonly newTemplateBtn: HTMLButtonElement;
   private readonly validateBtn: HTMLButtonElement;
   private readonly refreshBtn: HTMLButtonElement;
   private readonly bodyEl: HTMLElement;
@@ -64,6 +66,13 @@ export class FileTree {
     this.newFileBtn.disabled = true;
     this.newFileBtn.addEventListener("click", () => this.promptNewFile());
 
+    this.newTemplateBtn = document.createElement("button");
+    this.newTemplateBtn.type = "button";
+    this.newTemplateBtn.className = "icon-btn";
+    this.newTemplateBtn.textContent = "⊞";
+    this.newTemplateBtn.title = "New document from template (Ctrl+Shift+N)";
+    this.newTemplateBtn.addEventListener("click", () => this.callbacks.onNewFromTemplate());
+
     this.validateBtn = document.createElement("button");
     this.validateBtn.type = "button";
     this.validateBtn.className = "icon-btn";
@@ -88,6 +97,7 @@ export class FileTree {
     openFolderBtn.addEventListener("click", () => this.callbacks.onOpenFolder());
 
     actions.appendChild(this.newFileBtn);
+    actions.appendChild(this.newTemplateBtn);
     actions.appendChild(this.validateBtn);
     actions.appendChild(this.refreshBtn);
     actions.appendChild(openFolderBtn);

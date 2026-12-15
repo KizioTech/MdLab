@@ -19,7 +19,11 @@ use crate::fs::{create_new_file, read_file_content, write_file_atomic, FileData}
 use crate::render::{self, RenderResult};
 use crate::tex::detect::{detect_tex_installation, TexDetectionResult};
 use crate::tex::render::{render_tex_batch, TexCacheState, TexRenderItem, TexRenderOutput};
-use mdlab_content::{validate_workspace, WorkspaceValidationOptions, WorkspaceValidationReport};
+use mdlab_content::{
+    collect_existing_document_ids, list_document_templates, scaffold_document, validate_workspace,
+    DocumentTemplateInfo, ScaffoldDocumentRequest, ScaffoldedDocument, WorkspaceValidationOptions,
+    WorkspaceValidationReport,
+};
 
 const BUNDLED_SAMPLE_MD: &str = include_str!("../../sample.md");
 const BUNDLED_CHANGELOG_MD: &str = include_str!("../../CHANGELOG.md");
@@ -311,6 +315,67 @@ pub async fn scan_project(root_path: String) -> Result<ProjectTree, AppError> {
     tokio::task::spawn_blocking(move || scan_project_folder(&root_path))
         .await
         .map_err(|err| AppError::TaskJoin(err.to_string()))?
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateCatalog {
+    pub templates: Vec<DocumentTemplateInfo>,
+    pub existing_ids: Vec<String>,
+}
+
+/// Lists available document templates defined by the project schema and existing IDs.
+#[tauri::command]
+pub async fn get_document_templates(
+    project_root: Option<String>,
+) -> Result<TemplateCatalog, AppError> {
+    tokio::task::spawn_blocking(move || {
+        let root_path = project_root.as_deref().map(Path::new);
+        let templates = list_document_templates(root_path);
+        let mut existing_ids: Vec<String> = root_path
+            .map(collect_existing_document_ids)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        existing_ids.sort();
+        Ok(TemplateCatalog {
+            templates,
+            existing_ids,
+        })
+    })
+    .await
+    .map_err(|err| AppError::TaskJoin(err.to_string()))?
+}
+
+/// Scaffolds and validates a new document from a project template.
+/// If `project_root` is supplied, also writes the file to disk (failing if ID or path exists).
+#[tauri::command]
+pub async fn create_document_from_template(
+    project_root: Option<String>,
+    relative_path: Option<String>,
+    req: ScaffoldDocumentRequest,
+    watcher: State<'_, WatcherState>,
+) -> Result<ScaffoldedDocument, AppError> {
+    let root_clone = project_root.clone();
+    let scaffolded = tokio::task::spawn_blocking(move || {
+        scaffold_document(&req, root_clone.as_deref().map(Path::new))
+            .map_err(|err| AppError::InvalidPath(err.to_string()))
+    })
+    .await
+    .map_err(|err| AppError::TaskJoin(err.to_string()))??;
+
+    if let Some(root) = project_root {
+        let rel = relative_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&scaffolded.suggested_relative_path);
+        let target_path = Path::new(&root).join(rel);
+        watcher.mark_self_write(&target_path);
+        create_new_file(&target_path.to_string_lossy(), &scaffolded.content).await?;
+    }
+
+    Ok(scaffolded)
 }
 
 /// Validates all Markdown files in a project folder across files (IDs, schemas, images, links, quizzes).

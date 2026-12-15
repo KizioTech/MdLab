@@ -132,6 +132,25 @@ export interface WorkspaceValidationReport {
   issues: WorkspaceIssue[];
 }
 
+export interface DocumentTemplateInfo {
+  resourceType: string;
+  label: string;
+  defaultDescriptionPrefix: string;
+  defaultBody: string;
+}
+
+export interface TemplateCatalog {
+  templates: DocumentTemplateInfo[];
+  existingIds: string[];
+}
+
+export interface ScaffoldedDocument {
+  id: string;
+  slug: string;
+  suggestedRelativePath: string;
+  content: string;
+}
+
 export interface ProjectSession {
   openTabs: string[];
   activeTab: string | null;

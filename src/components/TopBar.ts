@@ -5,6 +5,7 @@ export interface TopBarCallbacks {
   onToggleSidebar: () => void;
   onToggleToc: () => void;
   onNewFile: () => void;
+  onNewFromTemplate: () => void;
   onOpenFile: () => void;
   onOpenFolder: () => void;
   onSelectRecentProject: (path: string) => void;
@@ -115,6 +116,13 @@ export class TopBar {
 
     leftGroup.appendChild(
       this.createIconBtn(ICONS.newFile, "New File (Ctrl+N)", callbacks.onNewFile),
+    );
+    leftGroup.appendChild(
+      this.createIconBtn(
+        '<rect x="4" y="4" width="12" height="12" rx="2"/><path d="M4 8.5h12M8.5 8.5V16"/>',
+        "New from Template… (Ctrl+Shift+N)",
+        callbacks.onNewFromTemplate,
+      ),
     );
     leftGroup.appendChild(
       this.createIconBtn(ICONS.openFile, "Open File… (Ctrl+O)", callbacks.onOpenFile),

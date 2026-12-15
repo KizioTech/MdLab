@@ -23,6 +23,7 @@ import { LinkDialog } from "./components/dialogs/LinkDialog";
 import { ImageDialog } from "./components/dialogs/ImageDialog";
 import { CodeDialog } from "./components/dialogs/CodeDialog";
 import { MathDialog } from "./components/dialogs/MathDialog";
+import { TemplateDialog } from "./components/dialogs/TemplateDialog";
 import { findTableAtLine } from "./utils/tableModel";
 import { relativePathFrom } from "./utils/markdownPaths";
 import { applyAppearanceSettings } from "./themes/themeManager";
@@ -36,8 +37,10 @@ import type {
   ProjectTree,
   ProjectTreeChangedEvent,
   RenderResult,
+  ScaffoldedDocument,
   SplitOrientation,
   TabDocument,
+  TemplateCatalog,
   TexDetectionResult,
   ThemeId,
   TocItem,
@@ -100,6 +103,7 @@ class MarkdownLabApp {
   private readonly imageDialog: ImageDialog;
   private readonly codeDialog: CodeDialog;
   private readonly mathDialog: MathDialog;
+  private readonly templateDialog: TemplateDialog;
 
   private editor!: CodeEditor;
   private preview!: MarkdownPreview;
@@ -176,6 +180,7 @@ class MarkdownLabApp {
       onToggleSidebar: () => this.toggleSidebar(),
       onToggleToc: () => this.toggleToc(),
       onNewFile: () => this.newTab(),
+      onNewFromTemplate: () => void this.openTemplateDialog(),
       onOpenFile: () => void this.openFileDialog(),
       onOpenFolder: () => void this.openFolderDialog(),
       onSelectRecentProject: (path) => void this.openProjectFolder(path, true),
@@ -201,6 +206,7 @@ class MarkdownLabApp {
       onOpenProjectPath: (path) => void this.openProjectFolder(path, true),
       onOpenFile: (path, line) => void this.openFileAndScroll(path, line),
       onCreateFileInProject: (rel) => void this.createFileInProject(rel),
+      onNewFromTemplate: () => void this.openTemplateDialog(),
       onRefreshProject: () => void this.refreshActiveProject(),
       onValidateProject: () => void this.validateActiveProject(),
     });
@@ -404,6 +410,7 @@ class MarkdownLabApp {
     });
     this.codeDialog = new CodeDialog();
     this.mathDialog = new MathDialog();
+    this.templateDialog = new TemplateDialog();
 
     this.exportModal = new ExportModal({
       onPrintToPdf: () => this.printActiveDocument(),
@@ -1177,6 +1184,64 @@ class MarkdownLabApp {
     void this.renderNow(tab.content, 0);
     void this.syncWatches();
     this.scheduleSettingsSave();
+  }
+
+  private async openTemplateDialog(): Promise<void> {
+    try {
+      const catalog = await invoke<TemplateCatalog>("get_document_templates", {
+        projectRoot: this.project?.rootPath ?? null,
+      });
+      this.templateDialog.open(
+        {
+          templates: catalog.templates,
+          existingIds: catalog.existingIds,
+          hasProject: this.project !== null,
+        },
+        async (req) => {
+          try {
+            const created = await invoke<ScaffoldedDocument>("create_document_from_template", {
+              projectRoot: this.project?.rootPath ?? null,
+              relativePath: this.project ? req.relativePath : null,
+              req: {
+                resourceType: req.resourceType,
+                title: req.title,
+                subject: req.subject,
+                topic: req.topic,
+                slug: req.slug,
+                description: req.description || null,
+                language: "en",
+              },
+            });
+            if (this.settings.layoutPreset === "dashboard") {
+              await this.applyLayoutPreset(this.lastNonDashboardPreset, true);
+            }
+            if (this.project) {
+              await this.refreshActiveProject();
+              const fullPath = joinPath(this.project.rootPath, req.relativePath || created.suggestedRelativePath);
+              await this.openFileByPath(fullPath, true);
+            } else {
+              this.addOrFocusTab({
+                path: null,
+                name: `${created.slug}.md`,
+                content: created.content,
+                savedContent: "",
+                isDirty: true,
+                isSample: false,
+                externalChange: null,
+              });
+            }
+            if (this.viewMode !== "preview") {
+              this.editor.focus();
+            }
+            return null;
+          } catch (err) {
+            return String(err);
+          }
+        },
+      );
+    } catch (err) {
+      this.preview.showError(`Could not load templates: ${String(err)}`);
+    }
   }
 
   private newTab(): void {
@@ -1987,6 +2052,9 @@ class MarkdownLabApp {
       } else if (key === "s") {
         e.preventDefault();
         void this.saveActiveTab(e.shiftKey);
+      } else if (key === "n" && e.shiftKey) {
+        e.preventDefault();
+        void this.openTemplateDialog();
       } else if (key === "n") {
         e.preventDefault();
         this.newTab();
