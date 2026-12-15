@@ -85,6 +85,14 @@ fn finished_math_html_is_a_configured_output_mode() {
 }
 
 #[test]
+fn publishing_preset_omits_editor_affordances() {
+    assert_golden(
+        "options-publishing",
+        &render_with(&RenderOptions::publishing()),
+    );
+}
+
+#[test]
 fn finished_math_html_requires_the_math_engine() {
     let source = normalize_newlines(
         &std::fs::read_to_string(fixture_path("math-heavy")).expect("read math fixture"),

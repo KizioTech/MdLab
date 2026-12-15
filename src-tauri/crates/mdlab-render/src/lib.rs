@@ -71,6 +71,21 @@ impl Default for RenderOptions {
     }
 }
 
+impl RenderOptions {
+    /// Preset for published/built output rather than the live editor.
+    ///
+    /// Raw HTML is escaped, source-position attributes are omitted, and math is
+    /// rendered to finished HTML. Callers still need to wire up the math engine
+    /// used by their build pipeline.
+    pub fn publishing() -> Self {
+        Self {
+            allow_raw_html: false,
+            emit_source_positions: false,
+            math_output: MathOutputMode::Html,
+        }
+    }
+}
+
 /// Builds the CommonMark + GFM options used by MarkdownLab.
 pub fn build_comrak_options(render_options: &RenderOptions) -> Options<'static> {
     let mut options = Options::default();
@@ -240,6 +255,14 @@ mod tests {
         assert!(options.allow_raw_html);
         assert!(options.emit_source_positions);
         assert_eq!(options.math_output, MathOutputMode::Placeholder);
+    }
+
+    #[test]
+    fn publishing_preset_targets_built_output() {
+        let options = RenderOptions::publishing();
+        assert!(!options.allow_raw_html);
+        assert!(!options.emit_source_positions);
+        assert_eq!(options.math_output, MathOutputMode::Html);
     }
 
     #[test]
