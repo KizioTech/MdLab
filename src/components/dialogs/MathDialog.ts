@@ -1,18 +1,41 @@
 import katex from "katex";
 import { ModalShell, dialogButton } from "../ModalShell";
+import {
+  applyTexTemplate,
+  compileTexTemplate,
+  type TexTemplate,
+} from "../../utils/mathEditing";
 
 export interface MathDialogResult {
   markdown: string;
   display: boolean;
 }
 
-const TEMPLATES: Array<{ label: string; tex: string }> = [
-  { label: "Fraction", tex: "\\frac{a}{b}" },
-  { label: "Square root", tex: "\\sqrt{x}" },
-  { label: "Sum", tex: "\\sum_{i=1}^{n} a_i" },
-  { label: "Integral", tex: "\\int_{a}^{b} f(x)\\,dx" },
-  { label: "Matrix", tex: "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}" },
-  { label: "Cases", tex: "\\begin{cases} x & x > 0 \\\\ -x & x \\le 0 \\end{cases}" },
+export interface MathDialogOptions {
+  /** TeX text to initialize the editor with (with or without `$` delimiters). */
+  tex: string;
+  /** Preferred inline/display mode. Detected from `$`/`$$` delimiters when omitted. */
+  display?: boolean;
+  /** True when editing an existing equation around the caret instead of inserting a new one. */
+  editingExisting?: boolean;
+  /** Selection range within `tex` to preserve when the dialog opens. */
+  selectionFrom?: number;
+  selectionTo?: number;
+}
+
+const TEMPLATES: TexTemplate[] = [
+  compileTexTemplate("Fraction", "\\frac{§a§}{§b§}"),
+  compileTexTemplate("Square root", "\\sqrt{§x§}"),
+  compileTexTemplate("Sum", "\\sum_{i=1}^{n} a_i"),
+  compileTexTemplate("Integral", "\\int_{a}^{b} f(x)\\,dx"),
+  compileTexTemplate(
+    "Matrix",
+    "\\begin{pmatrix} §a§ & b \\\\ c & d \\end{pmatrix}",
+  ),
+  compileTexTemplate(
+    "Cases",
+    "\\begin{cases} x & x > 0 \\\\ -x & x \\le 0 \\end{cases}",
+  ),
 ];
 
 /** LaTeX builder with inline/display modes, common templates, and a live KaTeX preview. */
@@ -63,16 +86,22 @@ export class MathDialog {
       }
     });
 
+    const templateHint = document.createElement("div");
+    templateHint.className = "settings-hint";
+    templateHint.textContent =
+      "Templates insert at the cursor — place the cursor inside a matrix to nest a fraction or root.";
+
     const templates = document.createElement("div");
     templates.className = "math-template-row";
     for (const template of TEMPLATES) {
       const button = dialogButton(template.label);
       button.className = "math-template-btn";
-      button.addEventListener("click", () => {
-        this.texArea.value = template.tex;
-        this.texArea.focus();
-        this.updatePreview();
+      button.title = `Insert ${template.label.toLowerCase()} at the cursor`;
+      button.addEventListener("mousedown", (event) => {
+        // Keep focus and the textarea selection intact while clicking a template.
+        event.preventDefault();
       });
+      button.addEventListener("click", () => this.insertTemplate(template));
       templates.appendChild(button);
     }
 
@@ -97,6 +126,7 @@ export class MathDialog {
     this.shell.body.append(
       modeRow,
       this.texArea,
+      templateHint,
       templates,
       previewLabel,
       this.preview,
@@ -104,20 +134,90 @@ export class MathDialog {
     );
   }
 
-  open(selectionText: string, onInsert: (result: MathDialogResult) => void): void {
+  open(
+    options: MathDialogOptions | string,
+    onInsert: (result: MathDialogResult) => void,
+  ): void {
     this.onInsert = onInsert;
-    const looksDisplay = /^\$\$[\s\S]*\$\$$/.test(selectionText.trim());
+    const opts: MathDialogOptions =
+      typeof options === "string" ? { tex: options } : options;
+    const editingExisting = opts.editingExisting ?? false;
+
+    let tex = opts.tex;
+    let display = opts.display;
+    let selectionFrom = opts.selectionFrom;
+    let selectionTo = opts.selectionTo;
+
+    if (editingExisting) {
+      const leading = /^\s*/.exec(tex)?.[0].length ?? 0;
+      const trailing = /\s*$/.exec(tex)?.[0].length ?? 0;
+      const end = Math.max(leading, tex.length - trailing);
+      const original = tex;
+      tex = original.slice(leading, end);
+      if (selectionFrom !== undefined && selectionTo !== undefined) {
+        const rawFrom = Math.min(selectionFrom, selectionTo) - leading;
+        const rawTo = Math.max(selectionFrom, selectionTo) - leading;
+        const clampedFrom = Math.max(0, Math.min(tex.length, rawFrom));
+        const clampedTo = Math.max(clampedFrom, Math.min(tex.length, rawTo));
+        selectionFrom = clampedFrom;
+        selectionTo = clampedTo;
+      } else {
+        selectionFrom = tex.length;
+        selectionTo = tex.length;
+      }
+      if (display === undefined) {
+        display = false;
+      }
+    } else {
+      const trimmed = tex.trim();
+      if (display === undefined) {
+        if (/^\$\$[\s\S]*\$\$$/.test(trimmed)) {
+          display = true;
+        } else if (/^\$[\s\S]*\$$/.test(trimmed)) {
+          display = false;
+        }
+      }
+      tex = trimmed.replace(/^\$\$?/, "").replace(/\$\$?$/, "").trim();
+    }
+
+    const looksDisplay = display ?? false;
     this.inlineRadio.checked = !looksDisplay;
     this.displayRadio.checked = looksDisplay;
-    this.texArea.value = selectionText
-      .trim()
-      .replace(/^\$\$?/, "")
-      .replace(/\$\$?$/, "")
-      .trim();
+    this.texArea.value = tex;
     this.updatePreview();
     this.shell.open();
+
+    const start =
+      selectionFrom !== undefined && selectionTo !== undefined
+        ? Math.max(0, Math.min(tex.length, selectionFrom))
+        : 0;
+    const end =
+      selectionFrom !== undefined && selectionTo !== undefined
+        ? Math.max(start, Math.min(tex.length, selectionTo))
+        : tex.length;
+
     this.texArea.focus();
-    this.texArea.select();
+    this.texArea.setSelectionRange(start, end);
+    window.requestAnimationFrame(() => {
+      if (!this.shell.isOpen()) {
+        return;
+      }
+      this.texArea.focus();
+      this.texArea.setSelectionRange(start, end);
+    });
+  }
+
+  private insertTemplate(template: TexTemplate): void {
+    const edit = applyTexTemplate(
+      this.texArea.value,
+      this.texArea.selectionStart,
+      this.texArea.selectionEnd,
+      template,
+    );
+    this.texArea.value = edit.value;
+    this.texArea.focus();
+    this.texArea.setSelectionRange(edit.selectionFrom, edit.selectionTo);
+    this.updatePreview();
   }
 
   private updatePreview(): void {

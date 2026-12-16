@@ -151,8 +151,17 @@ export class PrintPreviewModal {
         padding: 10px 12px;
         overflow-x: auto;
       }
-      .markdown-body table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+      .markdown-body table { border-collapse: collapse; width: fit-content; max-width: 100%; margin: 1em auto; display: block; overflow-x: auto; }
       .markdown-body th, .markdown-body td { border: 1px solid #cbd5e1; padding: 6px 10px; }
+      .markdown-body img, .markdown-body video { display: block; max-width: 100%; height: auto; margin-left: auto; margin-right: auto; }
+      .markdown-body [align="center"] img, .markdown-body [align="center"] video { margin-left: auto; margin-right: auto; }
+      .markdown-body [align="right"] img, .markdown-body [align="right"] video { margin-left: auto; margin-right: 0; }
+      .markdown-body [align="left"] img, .markdown-body [align="left"] video { margin-left: 0; margin-right: auto; }
+      .markdown-body [align="center"] table { margin-left: auto; margin-right: auto; }
+      .markdown-body [align="right"] table { margin-left: auto; margin-right: 0; }
+      .markdown-body [align="left"] table { margin-left: 0; margin-right: auto; }
+      .markdown-body figure { margin: 1.2em 0; text-align: center; }
+      .markdown-body .mdlab-table-wrap { margin: 1em 0; }
       .callout, .mdlab-quiz, .mdlab-structured-block, .mdlab-frontmatter {
         margin: 1em 0;
         padding: 10px 14px;

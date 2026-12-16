@@ -18,6 +18,12 @@ import {
 } from "../src/utils/tableModel.ts";
 import { computePageBreaks } from "../src/utils/printPagination.ts";
 import { applyBlockAlignment, wrapImageWithCaptionFigure } from "../src/utils/alignment.ts";
+import {
+  applyTexTemplate,
+  compileTexTemplate,
+  findMathSpans,
+  getMathSelectionContext,
+} from "../src/utils/mathEditing.ts";
 
 test("safeDecodeURIComponent keeps stray percent signs", () => {
   assert.equal(safeDecodeURIComponent("100%.png"), "100%.png");
@@ -179,4 +185,53 @@ test("wrapImageWithCaptionFigure builds aligned figure + figcaption from image a
     edit.insert,
     '<figure align="center">\n\n![Slope diagram](slope.png)\n\n<figcaption>Figure 1: Slope of a tangent</figcaption>\n\n</figure>',
   );
+});
+
+test("findMathSpans locates delimiters and skips code/currency", () => {
+  const md =
+    "Cost $5 and $10.\n\nInline $E = mc^2$ and \\(a_i + b_j\\).\n\n```\n$not_math$\n```\n\n$$\n\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}\n$$\n\n\\[y = x^2\\]\n";
+  const spans = findMathSpans(md);
+  assert.equal(spans.length, 4);
+  assert.equal(md.slice(spans[0].innerFrom, spans[0].innerTo), "E = mc^2");
+  assert.equal(spans[0].display, false);
+  assert.equal(md.slice(spans[1].innerFrom, spans[1].innerTo), "a_i + b_j");
+  assert.equal(spans[2].display, true);
+  assert.match(md.slice(spans[2].innerFrom, spans[2].innerTo), /\\begin\{pmatrix\}/);
+  assert.equal(spans[3].display, true);
+  assert.equal(md.slice(spans[3].innerFrom, spans[3].innerTo), "y = x^2");
+});
+
+test("getMathSelectionContext edits the equation enclosing the caret", () => {
+  const doc = "Before\n\n$$\n\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}\n$$\nAfter";
+  const cursor = doc.indexOf("a & b") + 1;
+  const ctx = getMathSelectionContext(doc, cursor, cursor);
+  assert.ok(ctx);
+  assert.equal(ctx.display, true);
+  assert.equal(doc.slice(ctx.from, ctx.to), "$$\n\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}\n$$");
+  assert.equal(ctx.selectionFrom, cursor - ctx.from - 2);
+  assert.equal(ctx.selectionTo, ctx.selectionFrom);
+
+  const selected = getMathSelectionContext(doc, ctx.from, ctx.to);
+  assert.ok(selected);
+  assert.equal(selected.selectionFrom, selected.tex.length);
+  assert.equal(selected.selectionTo, selected.tex.length);
+  assert.equal(getMathSelectionContext("plain text", 0, 5), null);
+});
+
+test("applyTexTemplate nests a fraction at the caret inside a matrix", () => {
+  const matrix = "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}";
+  const fraction = compileTexTemplate("Fraction", "\\frac{§a§}{§b§}");
+  const caret = matrix.indexOf(" a ") + 2;
+  const edit = applyTexTemplate(matrix, caret, caret, fraction);
+  assert.equal(
+    edit.value,
+    "\\begin{pmatrix} a\\frac{a}{b} & b \\\\ c & d \\end{pmatrix}",
+  );
+  assert.equal(edit.value.slice(edit.selectionFrom, edit.selectionTo), "a");
+  assert.ok(edit.value.startsWith(matrix.slice(0, caret)));
+  assert.ok(edit.value.endsWith(matrix.slice(caret)));
+
+  const wrapped = applyTexTemplate("x", 0, 1, fraction);
+  assert.equal(wrapped.value, "\\frac{x}{b}");
+  assert.equal(wrapped.value.slice(wrapped.selectionFrom, wrapped.selectionTo), "b");
 });

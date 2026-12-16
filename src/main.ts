@@ -1106,7 +1106,28 @@ class MarkdownLabApp {
   }
 
   private openMathDialog(): void {
-    this.mathDialog.open(this.editor.getSelectionText(), (result) => {
+    const mathContext = this.editor.getMathContext();
+    if (mathContext) {
+      this.mathDialog.open(
+        {
+          tex: mathContext.tex,
+          display: mathContext.display,
+          editingExisting: true,
+          selectionFrom: mathContext.selectionFrom,
+          selectionTo: mathContext.selectionTo,
+        },
+        (result) => {
+          this.editor.replaceRange(
+            mathContext.from,
+            mathContext.to,
+            result.markdown,
+          );
+        },
+      );
+      return;
+    }
+
+    this.mathDialog.open({ tex: this.editor.getSelectionText() }, (result) => {
       if (result.display) {
         this.editor.insertBlockAfterLine(result.markdown);
       } else {

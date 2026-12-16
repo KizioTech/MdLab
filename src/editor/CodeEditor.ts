@@ -25,6 +25,10 @@ import {
   wrapImageWithCaptionFigure,
   type BlockAlignment,
 } from "../utils/alignment";
+import {
+  getMathSelectionContext,
+  type MathSelectionContext,
+} from "../utils/mathEditing";
 
 const markdownLabHighlightStyle = HighlightStyle.define([
   { tag: tags.heading1, fontWeight: "700", fontSize: "1.35em", color: "var(--heading-1)" },
@@ -331,6 +335,13 @@ export class CodeEditor {
   getSelectionText(): string {
     const range = this.view.state.selection.main;
     return this.view.state.doc.sliceString(range.from, range.to);
+  }
+
+  /** Finds the math expression around the caret/selection so it can be edited in place. */
+  getMathContext(): MathSelectionContext | null {
+    const state = this.view.state;
+    const range = state.selection.main;
+    return getMathSelectionContext(state.doc.toString(), range.from, range.to);
   }
 
   getSelectionRange(): { from: number; to: number } {

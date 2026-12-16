@@ -191,7 +191,10 @@ export class LinkDialog {
           : "#heading-slug";
     this.updatePreview();
     if (tab === "file") {
-      this.fileSearch.focus();
+      this.fileSearch.focus({ preventScroll: true });
+      this.panels.get("file")?.scrollIntoView({ block: "nearest" });
+    } else if (tab === "heading") {
+      this.panels.get("heading")?.scrollIntoView({ block: "nearest" });
     }
   }
 

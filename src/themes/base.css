@@ -1755,6 +1755,11 @@ details.callout:not([open]) > summary.callout-title {
   margin-right: 0;
 }
 
+.markdown-body [align="left"] table {
+  margin-left: 0;
+  margin-right: auto;
+}
+
 .markdown-body figure {
   margin: 1.25em 0;
   text-align: center;
@@ -2333,7 +2338,9 @@ body[data-preset="reader"] .markdown-body {
 }
 
 .dialog-pick-item {
+  flex: 0 0 auto;
   width: 100%;
+  min-height: 28px;
   padding: 6px 8px;
   border: none;
   border-radius: 5px;
@@ -2341,6 +2348,7 @@ body[data-preset="reader"] .markdown-body {
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 12.5px;
+  line-height: 1.4;
   text-align: left;
   cursor: pointer;
   white-space: nowrap;

@@ -62,7 +62,7 @@ body {
 .code-copy-btn { display: none; }
 .code-block-shell pre { border: none; margin: 0; background: transparent; }
 .markdown-body pre code { background: transparent; padding: 0; }
-.markdown-body table { border-collapse: collapse; width: 100%; margin: 1.1em 0; }
+.markdown-body table { border-collapse: collapse; width: fit-content; max-width: 100%; margin: 1.1em auto; display: block; overflow-x: auto; }
 .markdown-body th, .markdown-body td { border: 1px solid var(--border); padding: 8px 12px; }
 .markdown-body th { background: var(--surface); }
 .markdown-body blockquote {
@@ -150,10 +150,17 @@ details.callout:not([open]) > summary.callout-title { border-bottom-color: trans
 .markdown-body [align="center"] { text-align: center; }
 .markdown-body [align="right"] { text-align: right; }
 .markdown-body [align="justify"] { text-align: justify; }
-.markdown-body [align="center"] img { display: block; margin-left: auto; margin-right: auto; }
-.markdown-body [align="right"] img { display: block; margin-left: auto; margin-right: 0; }
-.markdown-body [align="left"] img { display: block; margin-left: 0; margin-right: auto; }
-.markdown-body figure { margin: 1.2em 0; }
+.markdown-body img, .markdown-body video { display: block; max-width: 100%; height: auto; margin-left: auto; margin-right: auto; }
+.markdown-body [align="center"] img,
+.markdown-body [align="center"] video { display: block; margin-left: auto; margin-right: auto; }
+.markdown-body [align="right"] img,
+.markdown-body [align="right"] video { display: block; margin-left: auto; margin-right: 0; }
+.markdown-body [align="left"] img,
+.markdown-body [align="left"] video { display: block; margin-left: 0; margin-right: auto; }
+.markdown-body [align="center"] table { margin-left: auto; margin-right: auto; }
+.markdown-body [align="right"] table { margin-left: auto; margin-right: 0; }
+.markdown-body [align="left"] table { margin-left: 0; margin-right: auto; }
+.markdown-body figure { margin: 1.2em 0; text-align: center; }
 .markdown-body figure > p { margin: 0; }
 .markdown-body figcaption { margin-top: 0.45em; font-size: 0.9em; font-style: italic; color: var(--muted); }
 @media print {
