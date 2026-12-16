@@ -191,6 +191,18 @@ export class FileTree {
     this.renderValidationPanel();
   }
 
+  /** Collapses every expanded folder. Used by the ribbon and command search. */
+  collapseAll(): void {
+    this.expandedDirs.clear();
+    this.render();
+  }
+
+  /** Puts the cursor in the workspace file filter. */
+  focusFilter(): void {
+    this.filterInputEl.focus();
+    this.filterInputEl.select();
+  }
+
   setActiveFile(path: string | null): void {
     this.activeFilePath = path;
     if (path && this.project && path.startsWith(this.project.rootPath)) {

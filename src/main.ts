@@ -14,7 +14,9 @@ import { TocSidebar } from "./components/TocSidebar";
 import { EditorToolbar } from "./components/EditorToolbar";
 import { QuickSwitcher, type QuickSwitcherItem } from "./components/QuickSwitcher";
 import { SettingsModal, type SettingsPatch, type SettingsPreviewPatch, type SettingsSection } from "./components/SettingsModal";
-import { AppInfoModal } from "./components/AppInfoModal";
+import { AppInfoModal, ISSUES_URL } from "./components/AppInfoModal";
+import { CommandRegistry, createDefaultCommandState, type CommandState } from "./commands/registry";
+import { createAppCommands, type CommandHandlers } from "./commands/catalog";
 import { DashboardView } from "./components/DashboardView";
 import { ExportModal } from "./components/ExportModal";
 import { PrintPreviewModal } from "./components/PrintPreviewModal";
@@ -33,6 +35,7 @@ import type {
   ExternalFileEvent,
   FileData,
   LayoutPreset,
+  LintRuleConfig,
   LoadedStylesheets,
   ProjectTree,
   ProjectTreeChangedEvent,
@@ -105,6 +108,7 @@ class MarkdownLabApp {
   private readonly codeDialog: CodeDialog;
   private readonly mathDialog: MathDialog;
   private readonly templateDialog: TemplateDialog;
+  private readonly commands: CommandRegistry;
 
   private editor!: CodeEditor;
   private preview!: MarkdownPreview;
@@ -441,12 +445,131 @@ class MarkdownLabApp {
       onPrintSystem: () => this.printActiveDocument(),
     });
 
+    this.commands = new CommandRegistry(createAppCommands(this.createCommandHandlers()));
+
     this.initSidebarResize();
     this.initTocResize();
     this.initSplitDrag();
     this.initSyncedScroll();
     this.initKeyboardShortcuts();
     this.initOsThemeListener();
+  }
+
+  /**
+   * The single place where registry ids are bound to app behaviour. Handlers stay
+   * thin: they call the same methods the old toolbar buttons used.
+   */
+  private createCommandHandlers(): CommandHandlers {
+    return {
+      newFile: () => this.newTab(),
+      newFromTemplate: () => void this.openTemplateDialog(),
+      openFile: () => void this.openFileDialog(),
+      openFolder: () => void this.openFolderDialog(),
+      save: () => void this.saveActiveTab(false),
+      saveAs: () => void this.saveActiveTab(true),
+      closeWorkspace: () => void this.closeProjectFolder(),
+      openExport: () => this.openExportModal(),
+      openPrintPreview: () => this.printPreviewModal.open(),
+      toggleSidebar: () => this.toggleSidebar(),
+      toggleOutline: () => this.toggleToc(),
+      openQuickSwitcher: () => this.openQuickSwitcher(),
+      revealWorkspace: () => void this.revealActiveWorkspace(),
+      collapseAllFiles: () => this.fileTree.collapseAll(),
+      focusFileFilter: () => this.fileTree.focusFilter(),
+      validateWorkspace: () => void this.validateActiveProject(),
+      setLintRule: (rule, value) => this.setLintRule(rule, value),
+      undo: () => this.editor.undo(),
+      redo: () => this.editor.redo(),
+      bold: () => this.editor.wrapSelection("**", "**", "bold text"),
+      italic: () => this.editor.wrapSelection("*", "*", "italic text"),
+      strikethrough: () => this.editor.wrapSelection("~~", "~~", "strikethrough"),
+      inlineCode: () => this.editor.wrapSelection("`", "`", "code"),
+      heading: (level) => this.editor.toggleHeading(level),
+      bulletList: () => this.editor.toggleLinePrefix("- "),
+      orderedList: () => this.editor.toggleLinePrefix("1. "),
+      taskList: () => this.editor.toggleLinePrefix("- [ ] "),
+      quote: () => this.editor.toggleLinePrefix("> "),
+      align: (align) => this.editor.applyAlignment(align),
+      alignFigure: () => this.editor.insertAlignedFigure("center"),
+      find: () => this.editor.openFind(),
+      insertTable: () => this.openTableDialog(),
+      editTable: () => this.editTableAtCursor(),
+      insertLink: () => this.openLinkDialog(),
+      insertImage: () => this.openImageDialog(),
+      insertCodeBlock: () => this.openCodeDialog(),
+      insertMath: () => this.openMathDialog(),
+      insertMermaid: () =>
+        this.editor.insertBlock("```mermaid\ngraph TD\n  A --> B\n```"),
+      insertHorizontalRule: () => this.editor.insertBlock("---"),
+      insertCallout: (kind) => this.editor.insertBlock(`> [!${kind}]\n> `),
+      insertQuiz: () =>
+        this.editor.insertBlock(
+          "```quiz\nid: q1\ntype: single-choice\nquestion: |\n  Replace with your question.\noptions:\n  - Option A\n  - Option B\nanswer: 1\nexplanation: |\n  Explain why Option A is correct.\n```",
+        ),
+      setViewMode: (mode) => this.setViewMode(mode),
+      cycleViewMode: () => this.cycleViewMode(),
+      toggleSplitOrientation: () => this.toggleSplitOrientation(),
+      setTheme: (theme) => this.setTheme(theme),
+      setLayoutPreset: (preset) => void this.applyLayoutPreset(preset, true),
+      openStylesheetSettings: () => this.openSettingsModal("preview"),
+      openSample: () => void this.openSampleTab(),
+      openShortcuts: () => this.openSettingsModal("shortcuts"),
+      openWhatsNew: () => void this.appInfoModal.open("whatsnew"),
+      openAbout: () => void this.appInfoModal.open("overview"),
+      reportIssue: () => window.open(ISSUES_URL, "_blank", "noopener,noreferrer"),
+      openSettings: () => this.openSettingsModal("appearance"),
+      toggleAutosave: () => this.toggleAutosave(),
+      closeTab: () => {
+        if (this.activeTabId) {
+          void this.closeTab(this.activeTabId);
+        }
+      },
+      nextTab: () => this.cycleTab(1),
+      previousTab: () => this.cycleTab(-1),
+    };
+  }
+
+  /** Snapshot of everything commands may ask about, rebuilt on each change. */
+  private buildCommandState(): CommandState {
+    const tab = this.getActiveTab();
+    return {
+      hasDocument: tab !== null,
+      hasWorkspace: this.project !== null,
+      isDirty: tab?.isDirty ?? false,
+      documentPath: tab?.path ?? null,
+      documentCount: this.tabs.length,
+      viewMode: this.settings.viewMode,
+      splitOrientation: this.settings.splitOrientation,
+      sidebarVisible: this.settings.sidebarVisible,
+      tocVisible: this.settings.tocVisible,
+      autosave: this.settings.autosave,
+      layoutPreset: this.settings.layoutPreset,
+      theme: this.settings.theme,
+      lintRules: this.settings.lintRules ?? createDefaultCommandState().lintRules,
+    };
+  }
+
+  /** Keeps command availability in sync with the app. Cheap: pure comparisons. */
+  private refreshCommands(): void {
+    if (!this.commands) {
+      return;
+    }
+    this.commands.setState(this.buildCommandState());
+  }
+
+  private cycleViewMode(): void {
+    const order: ViewMode[] = ["code", "split", "preview"];
+    const next = order[(order.indexOf(this.settings.viewMode) + 1) % order.length];
+    this.setViewMode(next);
+  }
+
+  private cycleTab(delta: number): void {
+    if (this.tabs.length < 2) {
+      return;
+    }
+    const current = this.tabs.findIndex((tab) => tab.id === this.activeTabId);
+    const next = (current + delta + this.tabs.length) % this.tabs.length;
+    this.activateTab(this.tabs[next].id);
   }
 
   async init(): Promise<void> {
@@ -559,6 +682,7 @@ class MarkdownLabApp {
     this.settings.theme = theme;
     applyAppearanceSettings(this.settings);
     this.topBar.setTheme(theme);
+    this.refreshCommands();
     this.scheduleSettingsSave();
     const nextMode = document.documentElement.dataset.themeMode;
     const active = this.getActiveTab();
@@ -850,6 +974,7 @@ class MarkdownLabApp {
     }
 
     this.scheduleSettingsSave();
+    this.refreshCommands();
     void this.refreshProjectStylesheets();
     const active = this.getActiveTab();
     const themeModeChanged = prevThemeMode !== document.documentElement.dataset.themeMode;
@@ -1892,6 +2017,7 @@ class MarkdownLabApp {
 
   private refreshChrome(): void {
     const tab = this.getActiveTab();
+    this.refreshCommands();
     this.tabBar.render(this.tabs, this.activeTabId);
 
     if (!tab) {
@@ -1932,6 +2058,7 @@ class MarkdownLabApp {
     this.sidebarDivider.classList.toggle("hidden", !visible);
     this.fileTree.element.style.width = `${this.settings.sidebarWidth}px`;
     this.topBar.setSidebarVisible(visible);
+    this.refreshCommands();
   }
 
   private toggleToc(): void {
@@ -1946,12 +2073,24 @@ class MarkdownLabApp {
     this.tocDivider.classList.toggle("hidden", !visible);
     this.tocSidebar.element.style.width = `${this.settings.tocWidth}px`;
     this.topBar.setTocVisible(visible);
+    this.refreshCommands();
   }
 
   private toggleAutosave(): void {
     this.settings.autosave = !this.settings.autosave;
     this.topBar.setAutosave(this.settings.autosave);
     this.scheduleSettingsSave();
+    this.refreshCommands();
+  }
+
+  private setLintRule(rule: keyof LintRuleConfig, value: boolean): void {
+    this.settings.lintRules = { ...this.settings.lintRules, [rule]: value } as LintRuleConfig;
+    this.scheduleSettingsSave();
+    const active = this.getActiveTab();
+    if (active) {
+      void this.renderNow(active.content);
+    }
+    this.refreshCommands();
   }
 
   private toggleSplitOrientation(): void {
@@ -1969,6 +2108,7 @@ class MarkdownLabApp {
     );
     this.topBar.setSplitOrientation(orientation);
     this.applySplitFlex();
+    this.refreshCommands();
     if (persist) {
       this.scheduleSettingsSave();
     }
@@ -2006,6 +2146,7 @@ class MarkdownLabApp {
     if (showEditor && !this.quickSwitcher.isOpen() && !this.settingsModal.isOpen()) {
       this.editor.focus();
     }
+    this.refreshCommands();
     if (persist) {
       this.scheduleSettingsSave();
     }
@@ -2118,77 +2259,18 @@ class MarkdownLabApp {
 
   private initKeyboardShortcuts(): void {
     window.addEventListener("keydown", (e) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (!mod) {
+      if (!(e.ctrlKey || e.metaKey)) {
         return;
       }
       if (document.querySelector(".modal-backdrop:not(.hidden)")) {
         return;
       }
-      const key = e.key.toLowerCase();
-
-      if (key === "k" && !e.shiftKey) {
-        e.preventDefault();
-        this.openLinkDialog();
-      } else if (key === "t" && e.shiftKey) {
-        e.preventDefault();
-        this.openTableDialog();
-      } else if (key === ",") {
-        e.preventDefault();
-        this.openSettingsModal();
-      } else if (key === "e") {
-        e.preventDefault();
-        this.openExportModal();
-      } else if (key === "p") {
-        e.preventDefault();
-        this.openQuickSwitcher();
-      } else if (key === "b") {
-        e.preventDefault();
-        this.toggleSidebar();
-      } else if (key === "l" && e.shiftKey) {
-        e.preventDefault();
-        this.toggleToc();
-      } else if (key === "o" && e.shiftKey) {
-        e.preventDefault();
-        void this.openFolderDialog();
-      } else if (key === "o") {
-        e.preventDefault();
-        void this.openFileDialog();
-      } else if (key === "s") {
-        e.preventDefault();
-        void this.saveActiveTab(e.shiftKey);
-      } else if (key === "n" && e.shiftKey) {
-        e.preventDefault();
-        void this.openTemplateDialog();
-      } else if (key === "n") {
-        e.preventDefault();
-        this.newTab();
-      } else if (key === "w") {
-        e.preventDefault();
-        if (this.activeTabId) {
-          void this.closeTab(this.activeTabId);
-        }
-      } else if (key === "tab" && this.tabs.length > 1) {
-        e.preventDefault();
-        const curIdx = this.tabs.findIndex((t) => t.id === this.activeTabId);
-        const delta = e.shiftKey ? -1 : 1;
-        const nextIdx = (curIdx + delta + this.tabs.length) % this.tabs.length;
-        this.activateTab(this.tabs[nextIdx].id);
-      } else if (e.key === "1") {
-        e.preventDefault();
-        this.setViewMode("code");
-      } else if (e.key === "2") {
-        e.preventDefault();
-        this.setViewMode("split");
-      } else if (e.key === "3") {
-        e.preventDefault();
-        this.setViewMode("preview");
-      } else if (e.key === "\\") {
-        e.preventDefault();
-        const order: ViewMode[] = ["code", "split", "preview"];
-        const next = order[(order.indexOf(this.viewMode) + 1) % order.length];
-        this.setViewMode(next);
+      const command = this.commands.findByKey(e);
+      if (!command) {
+        return;
       }
+      e.preventDefault();
+      this.commands.execute(command.id);
     });
   }
 }

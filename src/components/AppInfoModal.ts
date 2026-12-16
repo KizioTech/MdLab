@@ -4,10 +4,10 @@ import { ModalShell, dialogButton } from "./ModalShell";
 import type { AppInfo, PandocInfo, RenderResult, TexDetectionResult } from "../types";
 
 const REPOSITORY_URL = "https://github.com/KizioTech/MdLab";
-const ISSUES_URL = `${REPOSITORY_URL}/issues`;
+export const ISSUES_URL = `${REPOSITORY_URL}/issues`;
 const RELEASES_URL = `${REPOSITORY_URL}/releases`;
 
-type InfoTab = "overview" | "whatsnew" | "credits" | "system";
+export type InfoTab = "overview" | "whatsnew" | "credits" | "system";
 
 /**
  * Dedicated App Info window with Overview, What's New, Credits, and System tabs.
@@ -91,10 +91,10 @@ export class AppInfoModal {
     return panel;
   }
 
-  async open(): Promise<void> {
+  async open(tab: InfoTab = "overview"): Promise<void> {
     this.loadedTabs.clear();
     this.shell.open();
-    await this.switchTab("overview");
+    await this.switchTab(tab);
   }
 
   private async switchTab(tab: InfoTab): Promise<void> {
