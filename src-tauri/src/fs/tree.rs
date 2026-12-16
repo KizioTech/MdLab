@@ -64,6 +64,7 @@ pub struct ProjectTree {
     pub root_name: String,
     pub tree: Vec<TreeNode>,
     pub files: Vec<ProjectFileEntry>,
+    pub all_files: Vec<ProjectFileEntry>,
 }
 
 #[derive(Default)]
@@ -154,6 +155,7 @@ pub fn scan_project_folder(root_str: &str) -> Result<ProjectTree, AppError> {
 
     let mut builder = DirBuilder::default();
     let mut files = Vec::new();
+    let mut all_files = Vec::new();
 
     let walker = WalkDir::new(root)
         .follow_links(false)
@@ -177,9 +179,6 @@ pub fn scan_project_folder(root_str: &str) -> Result<ProjectTree, AppError> {
             continue;
         }
         let path = entry.path();
-        if !is_markdown_file(path) {
-            continue;
-        }
 
         let Ok(rel) = path.strip_prefix(root) else {
             continue;
@@ -219,11 +218,15 @@ pub fn scan_project_folder(root_str: &str) -> Result<ProjectTree, AppError> {
             size_bytes,
         };
 
-        files.push(file_entry.clone());
-        builder.insert(&components, file_entry);
+        all_files.push(file_entry.clone());
+        if is_markdown_file(path) {
+            files.push(file_entry.clone());
+            builder.insert(&components, file_entry);
+        }
     }
 
     files.sort_by(|a, b| compare_case_insensitive(&a.relative_path, &b.relative_path));
+    all_files.sort_by(|a, b| compare_case_insensitive(&a.relative_path, &b.relative_path));
     let tree = builder.into_nodes(root, "");
 
     Ok(ProjectTree {
@@ -231,6 +234,7 @@ pub fn scan_project_folder(root_str: &str) -> Result<ProjectTree, AppError> {
         root_name,
         tree,
         files,
+        all_files,
     })
 }
 
@@ -265,6 +269,12 @@ mod tests {
             .iter()
             .any(|f| f.relative_path == "docs/sub/post.mdx"));
         assert!(!result.files.iter().any(|f| f.name == "ignored.md"));
+        assert_eq!(result.all_files.len(), 4);
+        assert!(result
+            .all_files
+            .iter()
+            .any(|f| f.relative_path == "docs/image.png"));
+        assert!(!result.all_files.iter().any(|f| f.name == "ignored.md"));
         assert!(!result.tree.iter().any(|n| n.name == "empty_dir"));
 
         let _ = fs::remove_dir_all(&root);

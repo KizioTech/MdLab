@@ -425,6 +425,10 @@ export class CodeEditor {
     return this.view.scrollDOM;
   }
 
+  getScrollTop(): number {
+    return this.view.scrollDOM.scrollTop;
+  }
+
   getTopVisibleLine(): number {
     const scrollTop = this.view.scrollDOM.scrollTop;
     const block = this.view.lineBlockAtHeight(scrollTop);

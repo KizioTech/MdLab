@@ -310,7 +310,7 @@ pub fn get_sample_markdown() -> String {
     BUNDLED_SAMPLE_MD.to_owned()
 }
 
-/// Scans a project folder off-thread for `.md`, `.markdown`, and `.mdx` files.
+/// Scans a project folder off-thread for Markdown documents and linkable project files.
 #[tauri::command]
 pub async fn scan_project(root_path: String) -> Result<ProjectTree, AppError> {
     tokio::task::spawn_blocking(move || scan_project_folder(&root_path))

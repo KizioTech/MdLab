@@ -180,7 +180,10 @@ class MarkdownLabApp {
   private previewDirtyInCodeMode = false;
   private allowWindowClose = false;
   private closePromptActive = false;
-  private scrollSyncLock: "editor" | "preview" | null = null;
+  private scrollSyncFrame: number | null = null;
+  private pendingScrollSource: "editor" | "preview" | null = null;
+  private expectedEditorScrollTop: number | null = null;
+  private expectedPreviewScrollTop: number | null = null;
   private lastNonDashboardPreset: Exclude<LayoutPreset, "dashboard"> = "developer";
   private settingsPreviewSnapshot: SettingsPreviewPatch | null = null;
   private pendingPreviewMarkdown: string | null = null;
@@ -782,11 +785,8 @@ class MarkdownLabApp {
       this.preview.scrollToAnchor(item.id);
     }
     if (this.viewMode === "code" || this.viewMode === "split") {
-      this.scrollSyncLock = "preview";
       this.editor.scrollToLine(item.line);
-      window.requestAnimationFrame(() => {
-        this.scrollSyncLock = null;
-      });
+      this.expectedEditorScrollTop = this.editor.getScrollTop();
     }
   }
 
@@ -794,31 +794,59 @@ class MarkdownLabApp {
     const editorScroll = this.editor.getScrollDOM();
     const previewScroll = this.preview.getScrollContainer();
 
-    editorScroll.addEventListener("scroll", () => {
-      const topLine = this.editor.getTopVisibleLine();
-      this.tocSidebar.setActiveLine(topLine);
-      if (this.viewMode !== "split" || this.scrollSyncLock === "preview") {
-        return;
+    const handleScroll = (source: "editor" | "preview"): void => {
+      const scrollTop =
+        source === "editor" ? this.editor.getScrollTop() : this.preview.getScrollTop();
+      const expected =
+        source === "editor" ? this.expectedEditorScrollTop : this.expectedPreviewScrollTop;
+      if (expected !== null) {
+        if (Math.abs(scrollTop - expected) < 1) {
+          if (source === "editor") {
+            this.expectedEditorScrollTop = null;
+          } else {
+            this.expectedPreviewScrollTop = null;
+          }
+          return;
+        }
+        if (source === "editor") {
+          this.expectedEditorScrollTop = null;
+        } else {
+          this.expectedPreviewScrollTop = null;
+        }
       }
-      this.scrollSyncLock = "editor";
-      this.preview.scrollToSourceLine(topLine);
-      window.requestAnimationFrame(() => {
-        this.scrollSyncLock = null;
-      });
-    });
 
-    previewScroll.addEventListener("scroll", () => {
-      const topLine = this.preview.getTopVisibleLine();
-      this.tocSidebar.setActiveLine(topLine);
-      if (this.viewMode !== "split" || this.scrollSyncLock === "editor") {
+      this.pendingScrollSource = source;
+      if (this.scrollSyncFrame !== null) {
         return;
       }
-      this.scrollSyncLock = "preview";
-      this.editor.scrollToLine(topLine);
-      window.requestAnimationFrame(() => {
-        this.scrollSyncLock = null;
+      this.scrollSyncFrame = window.requestAnimationFrame(() => {
+        this.scrollSyncFrame = null;
+        const syncSource = this.pendingScrollSource;
+        this.pendingScrollSource = null;
+        if (!syncSource) {
+          return;
+        }
+
+        const topLine =
+          syncSource === "editor"
+            ? this.editor.getTopVisibleLine()
+            : this.preview.getTopVisibleLine();
+        this.tocSidebar.setActiveLine(topLine);
+        if (this.viewMode !== "split") {
+          return;
+        }
+        if (syncSource === "editor") {
+          this.preview.scrollToSourceLine(topLine);
+          this.expectedPreviewScrollTop = this.preview.getScrollTop();
+        } else {
+          this.editor.scrollToLine(topLine);
+          this.expectedEditorScrollTop = this.editor.getScrollTop();
+        }
       });
-    });
+    };
+
+    editorScroll.addEventListener("scroll", () => handleScroll("editor"), { passive: true });
+    previewScroll.addEventListener("scroll", () => handleScroll("preview"), { passive: true });
   }
 
   private getMathRenderConfig(): MathRenderConfig {
@@ -1026,7 +1054,7 @@ class MarkdownLabApp {
 
   private openLinkDialog(): void {
     const projectFiles = this.project
-      ? this.project.files.map((file) => ({
+      ? this.project.allFiles.map((file) => ({
           path: file.path,
           relativePath: file.relativePath,
           name: file.name,

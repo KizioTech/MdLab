@@ -101,6 +101,7 @@ export interface ProjectTree {
   rootName: string;
   tree: TreeNode[];
   files: ProjectFileEntry[];
+  allFiles: ProjectFileEntry[];
 }
 
 export interface DashboardCard {

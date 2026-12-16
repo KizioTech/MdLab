@@ -119,6 +119,7 @@ export class MarkdownPreview {
   private readonly article: HTMLElement;
   private readonly callbacks: PreviewCallbacks;
   private readonly insertTableButton: HTMLButtonElement;
+  private readonly anchorResizeObserver: ResizeObserver;
   private renderSeq = 0;
   private currentBaseDir: string | null = null;
   private currentProjectRoot: string | null = null;
@@ -143,6 +144,11 @@ export class MarkdownPreview {
     this.article = document.createElement("article");
     this.article.className = "markdown-body";
     this.container.appendChild(this.article);
+    this.anchorResizeObserver = new ResizeObserver(() => {
+      this.cachedAnchors = null;
+    });
+    this.anchorResizeObserver.observe(this.container);
+    this.anchorResizeObserver.observe(this.article);
 
     this.insertTableButton = document.createElement("button");
     this.insertTableButton.type = "button";
@@ -701,16 +707,21 @@ export class MarkdownPreview {
       return 1;
     }
     const top = this.container.scrollTop + 12;
-    let prev = anchors[0];
-    for (const cur of anchors) {
-      if (cur.offsetTop > top) {
-        const spanPx = Math.max(1, cur.offsetTop - prev.offsetTop);
-        const frac = Math.max(0, Math.min(1, (top - prev.offsetTop) / spanPx));
-        return Math.round(prev.line + frac * (cur.line - prev.line));
+    let low = 0;
+    let high = anchors.length - 1;
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      if (anchors[mid].offsetTop <= top) {
+        low = mid + 1;
+      } else {
+        high = mid - 1;
       }
-      prev = cur;
     }
-    return prev.line;
+    const prev = anchors[Math.max(0, high)];
+    const cur = anchors[Math.min(anchors.length - 1, high + 1)];
+    const spanPx = Math.max(1, cur.offsetTop - prev.offsetTop);
+    const frac = Math.max(0, Math.min(1, (top - prev.offsetTop) / spanPx));
+    return Math.round(prev.line + frac * (cur.line - prev.line));
   }
 
   scrollToSourceLine(line: number): void {
@@ -722,15 +733,27 @@ export class MarkdownPreview {
       this.container.scrollTop = 0;
       return;
     }
-    for (let i = 1; i < anchors.length; i++) {
-      const prev = anchors[i - 1];
-      const cur = anchors[i];
-      if (line <= cur.line) {
-        const spanLines = Math.max(1, cur.line - prev.line);
-        const frac = (line - prev.line) / spanLines;
-        this.container.scrollTop = Math.max(0, prev.offsetTop + frac * (cur.offsetTop - prev.offsetTop) - 16);
-        return;
+    if (anchors.length === 1) {
+      this.container.scrollTop = Math.max(0, anchors[0].offsetTop - 16);
+      return;
+    }
+    let low = 1;
+    let high = anchors.length - 1;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (anchors[mid].line < line) {
+        low = mid + 1;
+      } else {
+        high = mid;
       }
+    }
+    const cur = anchors[low];
+    if (line <= cur.line) {
+      const prev = anchors[low - 1];
+      const spanLines = Math.max(1, cur.line - prev.line);
+      const frac = (line - prev.line) / spanLines;
+      this.container.scrollTop = Math.max(0, prev.offsetTop + frac * (cur.offsetTop - prev.offsetTop) - 16);
+      return;
     }
     const last = anchors[anchors.length - 1];
     this.container.scrollTop = Math.max(0, last.offsetTop - 16);
