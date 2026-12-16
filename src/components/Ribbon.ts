@@ -98,6 +98,7 @@ export class Ribbon {
 
   private activeTab: CommandTab = "home";
   private collapsed = false;
+  private presetMinimized = false;
   private openMenuEl: HTMLElement | null = null;
   private openMenuTrigger: HTMLElement | null = null;
 
@@ -217,7 +218,13 @@ export class Ribbon {
       button.setAttribute("aria-selected", "false");
       button.title = `${tab.label} tab (double-click to collapse or expand ribbon)`;
       button.tabIndex = -1;
-      button.addEventListener("click", () => this.setActiveTab(tab.id));
+      button.addEventListener("click", () => {
+        if (this.collapsed && this.presetMinimized) {
+          this.presetMinimized = false;
+          this.setCollapsed(false, false);
+        }
+        this.setActiveTab(tab.id);
+      });
       button.addEventListener("dblclick", () => this.toggleCollapsed(true));
       button.addEventListener("keydown", (event) => this.handleTabKey(event, tab.id));
       this.tabButtons.set(tab.id, button);
@@ -280,8 +287,22 @@ export class Ribbon {
     return this.collapsed;
   }
 
+  /**
+   * Minimizes the ribbon for Reader/Dashboard presets without changing the user's
+   * persisted collapse setting; clicking any tab or the expand chevron restores it.
+   */
+  setPresetMinimized(minimized: boolean): void {
+    this.presetMinimized = minimized;
+    if (minimized) {
+      this.setCollapsed(true, false);
+    }
+  }
+
   setCollapsed(collapsed: boolean, notify = false): void {
     this.collapsed = collapsed;
+    if (!collapsed) {
+      this.presetMinimized = false;
+    }
     this.element.classList.toggle("ribbon-collapsed", collapsed);
     this.updateCollapseButton();
     if (collapsed) {

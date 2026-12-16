@@ -717,6 +717,7 @@ class MarkdownLabApp {
       this.settings.tocVisible = false;
       this.applySidebarState();
       this.applyTocState();
+      this.ribbon.setPresetMinimized(true);
       await this.refreshDashboard();
       this.syncStartScreen();
       this.refreshCommands();
@@ -725,6 +726,7 @@ class MarkdownLabApp {
       this.settings.tocVisible = false;
       this.applySidebarState();
       this.applyTocState();
+      this.ribbon.setCollapsed(Boolean(this.settings.ribbonCollapsed), false);
       // Writer uses the rendered preview so tables and blocks can be edited in place.
       this.setViewMode("preview", false);
       this.syncStartScreen();
@@ -733,6 +735,7 @@ class MarkdownLabApp {
       this.settings.tocVisible = true;
       this.applySidebarState();
       this.applyTocState();
+      this.ribbon.setPresetMinimized(true);
       this.setViewMode("preview", false);
       this.syncStartScreen();
     } else {
@@ -741,6 +744,7 @@ class MarkdownLabApp {
       this.settings.tocVisible = true;
       this.applySidebarState();
       this.applyTocState();
+      this.ribbon.setCollapsed(Boolean(this.settings.ribbonCollapsed), false);
       this.setViewMode("split", false);
       this.syncStartScreen();
     }
@@ -1205,38 +1209,46 @@ class MarkdownLabApp {
   }
 
   private async setupEventListeners(): Promise<void> {
-    await listen<ExternalFileEvent>("fs:file-changed", (event) => {
-      this.handleExternalFileEvent(event.payload);
-    });
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
 
-    await listen<ProjectTreeChangedEvent>("fs:tree-changed", (event) => {
-      if (this.project && normalizePath(this.project.rootPath) === normalizePath(event.payload.rootPath)) {
-        void this.refreshActiveProject();
-      }
-    });
+    try {
+      await listen<ExternalFileEvent>("fs:file-changed", (event) => {
+        this.handleExternalFileEvent(event.payload);
+      });
 
-    await listen<string[]>("app:open-files", (event) => {
-      if (Array.isArray(event.payload) && event.payload.length > 0) {
-        void this.openExternalLaunchFiles(event.payload);
-      }
-    });
+      await listen<ProjectTreeChangedEvent>("fs:tree-changed", (event) => {
+        if (this.project && normalizePath(this.project.rootPath) === normalizePath(event.payload.rootPath)) {
+          void this.refreshActiveProject();
+        }
+      });
 
-    const appWindow = getCurrentWindow();
-    await appWindow.onCloseRequested((event) => {
-      if (this.allowWindowClose) {
-        return;
-      }
-      const hasDirty = this.tabs.some((t) => t.isDirty);
-      if (!hasDirty) {
-        this.recordCurrentSession();
-        void invoke("save_settings", { settings: this.settings }).catch(() => {});
-        return;
-      }
-      event.preventDefault();
-      if (!this.closePromptActive) {
-        void this.confirmAndCloseWindow();
-      }
-    });
+      await listen<string[]>("app:open-files", (event) => {
+        if (Array.isArray(event.payload) && event.payload.length > 0) {
+          void this.openExternalLaunchFiles(event.payload);
+        }
+      });
+
+      const appWindow = getCurrentWindow();
+      await appWindow.onCloseRequested((event) => {
+        if (this.allowWindowClose) {
+          return;
+        }
+        const hasDirty = this.tabs.some((t) => t.isDirty);
+        if (!hasDirty) {
+          this.recordCurrentSession();
+          void invoke("save_settings", { settings: this.settings }).catch(() => {});
+          return;
+        }
+        event.preventDefault();
+        if (!this.closePromptActive) {
+          void this.confirmAndCloseWindow();
+        }
+      });
+    } catch {
+      // Browser preview runs without the Tauri runtime.
+    }
   }
 
   private async confirmAndCloseWindow(): Promise<void> {

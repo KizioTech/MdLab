@@ -139,9 +139,9 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 10px;
+  padding: 8px;
   border-bottom: 1px solid var(--border-subtle);
-  gap: 6px;
+  gap: 4px;
 }
 
 .sidebar-title-wrap {
@@ -152,10 +152,10 @@ body,
 }
 
 .sidebar-title {
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -174,7 +174,14 @@ body,
 .sidebar-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.sidebar-actions .icon-btn {
+  width: 19px;
+  height: 22px;
+  font-size: 13px;
 }
 
 .icon-btn {
@@ -3364,6 +3371,12 @@ body[data-preset="reader"] .markdown-body {
   border-left: 1px solid var(--border-subtle);
 }
 
+.ribbon-segmented .ribbon-btn-segment.active {
+  background-color: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
 .ribbon-icon {
   display: inline-flex;
   align-items: center;
@@ -3396,12 +3409,15 @@ body[data-preset="reader"] .markdown-body {
   font-weight: 500;
 }
 
-.ribbon-search-btn {
+.ribbon-btn.ribbon-search-btn {
+  width: auto;
+  height: 26px;
   gap: 6px;
-  padding: 2px 8px;
+  padding: 0 8px;
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
   background-color: var(--surface);
+  flex-shrink: 0;
 }
 
 .ribbon-search-text {
@@ -3410,6 +3426,7 @@ body[data-preset="reader"] .markdown-body {
   gap: 6px;
   font-size: 11.5px;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .ribbon-search-text kbd {
@@ -3563,6 +3580,7 @@ body[data-preset="reader"] .markdown-body {
   display: flex;
   justify-content: center;
   align-items: flex-start;
+  container-type: inline-size;
 }
 
 .start-screen-inner {
@@ -3599,6 +3617,15 @@ body[data-preset="reader"] .markdown-body {
 }
 
 @media (max-width: 760px) {
+  .start-screen-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container (max-width: 600px) {
+  .start-screen {
+    padding: 20px 16px;
+  }
   .start-screen-columns {
     grid-template-columns: 1fr;
   }

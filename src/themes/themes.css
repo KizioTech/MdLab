@@ -371,17 +371,19 @@
   --syn-number: #ff88ff;
 }
 
-/* Override active mode button contrast in dark/yellow-accent themes */
-:root[data-theme="high-contrast"] .mode-btn.active,
+/* Override active segmented/primary button contrast in dark/yellow-accent themes */
+:root[data-theme="high-contrast"] .ribbon-btn-segment.active,
 :root[data-theme="high-contrast"] .primary-btn {
+  background-color: var(--accent);
   color: #000000;
 }
 
-:root[data-theme="dracula"] .mode-btn.active,
+:root[data-theme="dracula"] .ribbon-btn-segment.active,
 :root[data-theme="dracula"] .primary-btn,
-:root[data-theme="nord"] .mode-btn.active,
+:root[data-theme="nord"] .ribbon-btn-segment.active,
 :root[data-theme="nord"] .primary-btn,
-:root[data-theme="dark"] .mode-btn.active,
+:root[data-theme="dark"] .ribbon-btn-segment.active,
 :root[data-theme="dark"] .primary-btn {
+  background-color: var(--accent);
   color: #0b1120;
 }
