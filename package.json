@@ -11,7 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test": "node --test tests/markdown.test.mjs tests/commands.test.mjs"
+    "test": "node --test tests/markdown.test.mjs tests/commands.test.mjs tests/startScreen.test.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.0",

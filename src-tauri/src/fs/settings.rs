@@ -9,6 +9,17 @@ use crate::fs::write_file_atomic;
 
 const MAX_RECENT_PROJECTS: usize = 15;
 
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RecentFileEntry {
+    pub path: String,
+    pub last_opened_ms: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ProjectSession {
@@ -48,6 +59,10 @@ pub struct ThemeColorOverrides {
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
     pub recent_projects: Vec<String>,
+    #[serde(default)]
+    pub recent_project_timestamps: HashMap<String, u64>,
+    #[serde(default)]
+    pub recent_files: Vec<RecentFileEntry>,
     pub project_sessions: HashMap<String, ProjectSession>,
     pub project_math_configs: HashMap<String, ProjectMathConfig>,
     pub project_style_configs: HashMap<String, ProjectStyleConfig>,
@@ -77,6 +92,8 @@ pub struct AppSettings {
     pub lint_rules: mdlab_content::LintRuleConfig,
     #[serde(default)]
     pub ribbon_collapsed: bool,
+    #[serde(default = "default_true")]
+    pub show_start_screen: bool,
     pub global_preview_stylesheet: String,
     pub global_print_stylesheet: String,
     pub global_macros: String,
@@ -87,6 +104,8 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             recent_projects: Vec::new(),
+            recent_project_timestamps: HashMap::new(),
+            recent_files: Vec::new(),
             project_sessions: HashMap::new(),
             project_math_configs: HashMap::new(),
             project_style_configs: HashMap::new(),
@@ -114,6 +133,7 @@ impl Default for AppSettings {
             raw_html_policy: "allow".to_owned(),
             lint_rules: mdlab_content::LintRuleConfig::default(),
             ribbon_collapsed: false,
+            show_start_screen: true,
             global_preview_stylesheet: String::new(),
             global_print_stylesheet: String::new(),
             global_macros: String::new(),

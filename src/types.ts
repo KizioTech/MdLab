@@ -192,8 +192,15 @@ export interface ThemeColorOverrides {
   calloutWarning?: string;
 }
 
+export interface RecentFileEntry {
+  path: string;
+  lastOpenedMs: number;
+}
+
 export interface AppSettings {
   recentProjects: string[];
+  recentProjectTimestamps?: Record<string, number>;
+  recentFiles?: RecentFileEntry[];
   projectSessions: Record<string, ProjectSession>;
   projectMathConfigs: Record<string, { macros: string; preamble: string }>;
   projectStyleConfigs: Record<string, ProjectStyleConfig>;
@@ -221,6 +228,7 @@ export interface AppSettings {
   rawHtmlPolicy: RawHtmlPolicy;
   lintRules?: LintRuleConfig;
   ribbonCollapsed?: boolean;
+  showStartScreen?: boolean;
   globalPreviewStylesheet: string;
   globalPrintStylesheet: string;
   globalMacros: string;

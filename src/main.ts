@@ -17,6 +17,8 @@ import { AppInfoModal, ISSUES_URL } from "./components/AppInfoModal";
 import { CommandRegistry, createDefaultCommandState, type CommandState } from "./commands/registry";
 import { createAppCommands, type CommandHandlers } from "./commands/catalog";
 import { DashboardView } from "./components/DashboardView";
+import { StartScreen } from "./components/StartScreen";
+import { upsertRecentFile, removeRecentFile } from "./utils/startScreen";
 import { ExportModal } from "./components/ExportModal";
 import { PrintPreviewModal } from "./components/PrintPreviewModal";
 import { TableDialog } from "./components/dialogs/TableDialog";
@@ -91,6 +93,7 @@ class MarkdownLabApp {
   private readonly splitDivider: HTMLElement;
   private readonly previewPane: HTMLElement;
   private readonly dashboardView: DashboardView;
+  private readonly startScreen: StartScreen;
   private readonly statusLeft: HTMLElement;
   private readonly statusRight: HTMLElement;
   private readonly statusStatsEl: HTMLElement;
@@ -128,6 +131,8 @@ class MarkdownLabApp {
 
   private settings: AppSettings = {
     recentProjects: [],
+    recentProjectTimestamps: {},
+    recentFiles: [],
     projectSessions: {},
     projectMathConfigs: {},
     projectStyleConfigs: {},
@@ -160,6 +165,7 @@ class MarkdownLabApp {
       orphanSolution: true,
     },
     ribbonCollapsed: false,
+    showStartScreen: true,
     globalPreviewStylesheet: "",
     globalPrintStylesheet: "",
     globalMacros: "",
@@ -290,9 +296,25 @@ class MarkdownLabApp {
       onExitDashboard: () => void this.applyLayoutPreset(this.lastNonDashboardPreset, true),
     });
 
+    this.startScreen = new StartScreen({
+      onNewFile: () => this.newTab(),
+      onNewFromTemplate: () => void this.openTemplateDialog(),
+      onOpenFile: () => void this.openFileDialog(),
+      onOpenFolder: () => void this.openFolderDialog(),
+      onOpenSample: () => void this.openSampleTab(),
+      onOpenProject: (path) => void this.openProjectFolder(path, true),
+      onRemoveProject: (path) => this.removeRecentProject(path),
+      onOpenRecentFile: (path) => void this.openFileByPath(path, true),
+      onRemoveRecentFile: (path) => this.removeRecentFileEntry(path),
+      onOpenWhatsNew: () => void this.appInfoModal.open("whatsnew"),
+      onOpenShortcuts: () => this.openSettingsModal("shortcuts"),
+      onOpenGitHub: () => window.open("https://github.com/KizioTech/MdLab", "_blank", "noopener,noreferrer"),
+    });
+
     workspaceCol.appendChild(this.tabBar.element);
     workspaceCol.appendChild(this.externalBanner);
     workspaceCol.appendChild(this.workspaceMain);
+    workspaceCol.appendChild(this.startScreen.element);
     workspaceCol.appendChild(this.dashboardView.element);
 
     this.tocDivider = document.createElement("div");
@@ -592,7 +614,11 @@ class MarkdownLabApp {
     if (this.settings.lastProject) {
       const opened = await this.openProjectFolder(this.settings.lastProject, true);
       if (!opened && this.tabs.length === 0 && launchFiles.length === 0) {
-        await this.openSampleTab();
+        if (this.settings.showStartScreen === false) {
+          this.newTab();
+        } else {
+          this.refreshChrome();
+        }
       }
     } else if (this.settings.looseTabs.length > 0) {
       for (const tabPath of this.settings.looseTabs) {
@@ -605,10 +631,18 @@ class MarkdownLabApp {
         }
       }
       if (this.tabs.length === 0 && launchFiles.length === 0) {
-        await this.openSampleTab();
+        if (this.settings.showStartScreen === false) {
+          this.newTab();
+        } else {
+          this.refreshChrome();
+        }
       }
     } else if (launchFiles.length === 0) {
-      await this.openSampleTab();
+      if (this.settings.showStartScreen === false) {
+        this.newTab();
+      } else {
+        this.refreshChrome();
+      }
     }
 
     if (launchFiles.length > 0) {
@@ -683,6 +717,8 @@ class MarkdownLabApp {
       this.applySidebarState();
       this.applyTocState();
       await this.refreshDashboard();
+      this.syncStartScreen();
+      this.refreshCommands();
     } else if (preset === "writer") {
       this.settings.sidebarVisible = false;
       this.settings.tocVisible = false;
@@ -690,12 +726,14 @@ class MarkdownLabApp {
       this.applyTocState();
       // Writer uses the rendered preview so tables and blocks can be edited in place.
       this.setViewMode("preview", false);
+      this.syncStartScreen();
     } else if (preset === "reader") {
       this.settings.sidebarVisible = false;
       this.settings.tocVisible = true;
       this.applySidebarState();
       this.applyTocState();
       this.setViewMode("preview", false);
+      this.syncStartScreen();
     } else {
       // developer
       this.settings.sidebarVisible = true;
@@ -703,6 +741,7 @@ class MarkdownLabApp {
       this.applySidebarState();
       this.applyTocState();
       this.setViewMode("split", false);
+      this.syncStartScreen();
     }
 
     if (persist) {
@@ -922,6 +961,7 @@ class MarkdownLabApp {
     this.settings.lineHeight = patch.lineHeight;
     this.settings.contentWidth = patch.contentWidth;
     this.settings.autosave = patch.autosave;
+    this.settings.showStartScreen = patch.showStartScreen;
     this.settings.loadRemoteImages = patch.loadRemoteImages;
     this.settings.rawHtmlPolicy = patch.rawHtmlPolicy;
     this.settings.lintRules = patch.lintRules;
@@ -1422,6 +1462,7 @@ class MarkdownLabApp {
     try {
       const file = await invoke<FileData>("read_markdown_file", { path });
       this.allowAssetDir(parentDirOf(file.path));
+      this.settings.recentFiles = upsertRecentFile(this.settings.recentFiles ?? [], file.path);
       this.addOrFocusTab({
         path: file.path,
         name: file.name,
@@ -1431,6 +1472,7 @@ class MarkdownLabApp {
         isSample: false,
         externalChange: null,
       });
+      this.scheduleSettingsSave();
       return true;
     } catch (err) {
       if (reportErrors) {
@@ -1479,6 +1521,10 @@ class MarkdownLabApp {
         scanned.rootPath,
         ...this.settings.recentProjects.filter((p) => normalizePath(p) !== normalizePath(scanned.rootPath)),
       ].slice(0, 15);
+      this.settings.recentProjectTimestamps = {
+        ...(this.settings.recentProjectTimestamps ?? {}),
+        [scanned.rootPath]: Date.now(),
+      };
       this.settings.lastProject = scanned.rootPath;
 
       this.fileTree.setProject(scanned, this.settings.recentProjects);
@@ -1586,6 +1632,7 @@ class MarkdownLabApp {
     );
     this.fileTree.setProject(this.project, this.settings.recentProjects);
     this.ribbon.setRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
+    this.syncStartScreen();
     this.scheduleSettingsSave();
   }
 
@@ -1593,6 +1640,13 @@ class MarkdownLabApp {
     this.settings.recentProjects = this.project ? [this.project.rootPath] : [];
     this.fileTree.setProject(this.project, this.settings.recentProjects);
     this.ribbon.setRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
+    this.syncStartScreen();
+    this.scheduleSettingsSave();
+  }
+
+  private removeRecentFileEntry(filePath: string): void {
+    this.settings.recentFiles = removeRecentFile(this.settings.recentFiles ?? [], filePath);
+    this.syncStartScreen();
     this.scheduleSettingsSave();
   }
 
@@ -1768,6 +1822,7 @@ class MarkdownLabApp {
       tab.isSample = false;
       tab.externalChange = null;
       this.allowAssetDir(parentDirOf(saved.path));
+      this.settings.recentFiles = upsertRecentFile(this.settings.recentFiles ?? [], saved.path);
       this.refreshChrome();
       this.fileTree.setActiveFile(tab.path);
       void this.syncWatches();
@@ -2003,10 +2058,27 @@ class MarkdownLabApp {
     }, SETTINGS_SAVE_DELAY_MS);
   }
 
+  private syncStartScreen(): void {
+    const isDashboard = this.settings.layoutPreset === "dashboard";
+    const showStart = !isDashboard && this.tabs.length === 0;
+    this.tabBar.element.classList.toggle("hidden", isDashboard || showStart);
+    this.workspaceMain.classList.toggle("hidden", isDashboard || showStart);
+    this.startScreen.setVisible(showStart);
+    if (showStart) {
+      this.externalBanner.classList.add("hidden");
+      this.startScreen.setData({
+        recentProjects: this.settings.recentProjects,
+        recentProjectTimestamps: this.settings.recentProjectTimestamps,
+        recentFiles: this.settings.recentFiles,
+      });
+    }
+  }
+
   private refreshChrome(): void {
     const tab = this.getActiveTab();
     this.refreshCommands();
     this.tabBar.render(this.tabs, this.activeTabId);
+    this.syncStartScreen();
 
     if (!tab) {
       this.ribbon.updateDocumentInfo("No file open", null, false, false);

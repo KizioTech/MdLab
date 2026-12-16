@@ -36,6 +36,7 @@ export interface SettingsPatch {
   lineHeight: number;
   contentWidth: number;
   autosave: boolean;
+  showStartScreen: boolean;
   loadRemoteImages: boolean;
   rawHtmlPolicy: RawHtmlPolicy;
   lintRules: LintRuleConfig;
@@ -175,6 +176,7 @@ export class SettingsModal {
   private readonly cacheStatusEl: HTMLElement;
 
   // Files / export
+  private readonly showStartScreenInput: HTMLInputElement;
   private readonly settingsPathEl: HTMLElement;
   private readonly openFolderButton: HTMLButtonElement;
   private readonly openExportButton: HTMLButtonElement;
@@ -567,6 +569,14 @@ export class SettingsModal {
     const files = this.makePanel("files", "Files & storage");
     const filesRow = document.createElement("div");
     filesRow.className = "settings-group";
+    this.showStartScreenInput = document.createElement("input");
+    this.showStartScreenInput.type = "checkbox";
+    this.addRow(
+      filesRow,
+      "Show on startup",
+      "Display the Start screen with recent workspaces and files when no previous session is restored.",
+      this.showStartScreenInput,
+    );
     this.settingsPathEl = document.createElement("div");
     this.settingsPathEl.className = "settings-path";
     this.addRow(
@@ -676,6 +686,7 @@ export class SettingsModal {
     this.lineHeightInput.value = String(params.settings.lineHeight);
     this.contentWidthInput.value = String(params.settings.contentWidth);
     this.autosaveInput.checked = params.settings.autosave;
+    this.showStartScreenInput.checked = params.settings.showStartScreen !== false;
     const lint = params.settings.lintRules;
     this.lintH1Input.checked = lint?.h1InBody !== false;
     this.lintSkippedHeadingInput.checked = lint?.skippedHeadingLevels !== false;
@@ -889,6 +900,8 @@ export class SettingsModal {
       this.builtinSelect.value = "katex";
       this.macrosArea.value = "";
       this.preambleArea.value = "";
+    } else if (this.activeSection === "files") {
+      this.showStartScreenInput.checked = true;
     }
     this.queuePreview();
   }
@@ -950,6 +963,7 @@ export class SettingsModal {
       lineHeight: preview.lineHeight,
       contentWidth: preview.contentWidth,
       autosave: this.autosaveInput.checked,
+      showStartScreen: this.showStartScreenInput.checked,
       loadRemoteImages: preview.loadRemoteImages,
       rawHtmlPolicy: preview.rawHtmlPolicy,
       lintRules: {
