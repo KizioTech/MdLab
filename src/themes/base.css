@@ -3257,6 +3257,20 @@ body[data-preset="reader"] .markdown-body {
   gap: 2px;
 }
 
+.ribbon-group-compact {
+  display: none;
+}
+
+.ribbon-group.is-collapsed .ribbon-group-items {
+  display: none;
+}
+
+.ribbon-group.is-collapsed .ribbon-group-compact {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .ribbon-group-col {
   display: flex;
   flex-direction: column;
@@ -3792,5 +3806,11 @@ body[data-preset="reader"] .markdown-body {
   }
   .ribbon-doc {
     justify-content: flex-start;
+  }
+  .ribbon-cmd-input {
+    width: 120px;
+  }
+  .ribbon-recent-trigger {
+    max-width: 108px;
   }
 }

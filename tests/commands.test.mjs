@@ -18,6 +18,7 @@ import {
   viewModeCommandId,
 } from "../src/commands/catalog.ts";
 import { searchCommands } from "../src/commands/search.ts";
+import { selectCollapsedGroups } from "../src/commands/responsive.ts";
 
 /** Records every handler call so tests can assert dispatch without a DOM. */
 function handlerSpy() {
@@ -418,4 +419,22 @@ test("command search finds every registered command with tab and shortcut", () =
 
   assert.equal(registry.execute(saveHits[0].command.id), true);
   assert.equal(handlers.calls[0].name, "save");
+});
+
+test("responsive group selector leaves groups expanded when space allows and collapses rightmost first", () => {
+  const groups = [
+    { group: "History", expandedWidth: 110, compactWidth: 85, collapsible: true },
+    { group: "Text", expandedWidth: 210, compactWidth: 85, collapsible: true },
+    { group: "Headings", expandedWidth: 160, compactWidth: 92, collapsible: true },
+    { group: "Alignment", expandedWidth: 120, compactWidth: 120, collapsible: false },
+    { group: "Editing", expandedWidth: 130, compactWidth: 88, collapsible: true },
+  ];
+
+  assert.equal(selectCollapsedGroups(900, groups).size, 0);
+
+  const narrow = selectCollapsedGroups(620, groups);
+  assert.equal(narrow.has("Editing"), true);
+  assert.equal(narrow.has("Alignment"), false);
+  assert.equal(narrow.has("Headings"), true);
+  assert.equal(narrow.has("History"), false);
 });

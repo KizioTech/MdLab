@@ -5,6 +5,7 @@ import {
   type CommandTab,
 } from "../commands/registry";
 import { searchCommands, type CommandSearchHit } from "../commands/search";
+import { selectCollapsedGroups, type GroupLayoutMetric } from "../commands/responsive";
 
 export interface RibbonOptions {
   commands: CommandRegistry;
@@ -71,7 +72,13 @@ export class Ribbon {
   private readonly tabStrip: HTMLElement;
   private readonly collapseButton: HTMLButtonElement;
   private readonly panels = new Map<CommandTab, HTMLElement>();
+  private readonly panelGroups = new Map<
+    CommandTab,
+    Array<{ element: HTMLElement; group: string; collapsible: boolean }>
+  >();
   private readonly tabButtons = new Map<CommandTab, HTMLButtonElement>();
+  private readonly bodyEl: HTMLElement;
+  private resizeRaf: number | null = null;
   private readonly controls: ButtonControl[] = [];
   private readonly dropdowns: DropdownControl[] = [];
 
@@ -235,8 +242,8 @@ export class Ribbon {
     this.element.appendChild(this.tabStrip);
 
     // --- Bodies ---
-    const body = document.createElement("div");
-    body.className = "ribbon-body";
+    this.bodyEl = document.createElement("div");
+    this.bodyEl.className = "ribbon-body";
 
     for (const tab of COMMAND_TABS) {
       const panel = document.createElement("div");
@@ -246,9 +253,15 @@ export class Ribbon {
       panel.id = `ribbon-panel-${tab.id}`;
       this.buildPanel(panel, tab.id);
       this.panels.set(tab.id, panel);
-      body.appendChild(panel);
+      this.bodyEl.appendChild(panel);
     }
-    this.element.appendChild(body);
+    this.element.appendChild(this.bodyEl);
+
+    if (typeof ResizeObserver === "function") {
+      const observer = new ResizeObserver(() => this.scheduleResponsiveLayout());
+      observer.observe(this.bodyEl);
+    }
+    window.addEventListener("resize", () => this.scheduleResponsiveLayout());
 
     this.commands.subscribe(() => this.sync());
     this.element.addEventListener("keydown", (event) => {
@@ -258,6 +271,7 @@ export class Ribbon {
     });
     this.setActiveTab("home");
     this.sync();
+    this.scheduleResponsiveLayout();
   }
 
   // --- Public API used by main.ts ---
@@ -272,6 +286,8 @@ export class Ribbon {
     this.updateCollapseButton();
     if (collapsed) {
       this.closeMenu();
+    } else {
+      this.scheduleResponsiveLayout();
     }
     if (notify) {
       this.onCollapsedChange?.(collapsed);
@@ -330,6 +346,7 @@ export class Ribbon {
       panel.classList.toggle("hidden", id !== tab);
     }
     this.closeMenu();
+    this.scheduleResponsiveLayout();
   }
 
   updateDocumentInfo(name: string, path: string | null, isDirty: boolean, isSample: boolean): void {
@@ -391,13 +408,19 @@ export class Ribbon {
       }
     }
 
+    const builtGroups: Array<{ element: HTMLElement; group: string; collapsible: boolean }> = [];
     for (const [group, groupCommands] of groups) {
-      panel.appendChild(this.buildGroup(group, groupCommands));
+      const { element, collapsible } = this.buildGroup(group, groupCommands);
+      panel.appendChild(element);
+      builtGroups.push({ element, group, collapsible });
     }
 
     if (tab === "file") {
-      panel.appendChild(this.buildRecentProjectsGroup());
+      const recentGroup = this.buildRecentProjectsGroup();
+      panel.appendChild(recentGroup);
+      builtGroups.push({ element: recentGroup, group: "Recent", collapsible: false });
     }
+    this.panelGroups.set(tab, builtGroups);
   }
 
   private buildRecentProjectsGroup(): HTMLElement {
@@ -437,9 +460,13 @@ export class Ribbon {
     return wrap;
   }
 
-  private buildGroup(group: string, commands: CommandDefinition[]): HTMLElement {
+  private buildGroup(
+    group: string,
+    commands: CommandDefinition[],
+  ): { element: HTMLElement; collapsible: boolean } {
     const wrap = document.createElement("div");
     wrap.className = "ribbon-group";
+    wrap.dataset.group = group;
 
     const items = document.createElement("div");
     items.className = "ribbon-group-items";
@@ -488,11 +515,85 @@ export class Ribbon {
 
     wrap.appendChild(items);
 
+    const collapsible = mode !== "dropdown";
+    if (collapsible) {
+      const compactWrap = document.createElement("div");
+      compactWrap.className = "ribbon-group-compact";
+      const compactTrigger = document.createElement("button");
+      compactTrigger.type = "button";
+      compactTrigger.className = "ribbon-btn ribbon-btn-small ribbon-dropdown-trigger ribbon-group-compact-btn";
+      compactTrigger.setAttribute("aria-haspopup", "menu");
+      compactTrigger.setAttribute("aria-expanded", "false");
+      compactTrigger.title = `${group} commands`;
+      const compactLabel = document.createElement("span");
+      compactLabel.className = "ribbon-btn-label";
+      compactLabel.textContent = group;
+      compactTrigger.append(compactLabel, chevron());
+      compactTrigger.addEventListener("click", () => {
+        if (this.openMenuTrigger === compactTrigger) {
+          this.closeMenu();
+        } else {
+          this.openDropdownMenu(compactTrigger, commands);
+        }
+      });
+      compactWrap.appendChild(compactTrigger);
+      wrap.appendChild(compactWrap);
+    }
+
     const label = document.createElement("span");
     label.className = "ribbon-group-label";
     label.textContent = group;
     wrap.appendChild(label);
-    return wrap;
+    return { element: wrap, collapsible };
+  }
+
+  private scheduleResponsiveLayout(): void {
+    if (this.resizeRaf !== null) {
+      window.cancelAnimationFrame(this.resizeRaf);
+    }
+    this.resizeRaf = window.requestAnimationFrame(() => {
+      this.resizeRaf = null;
+      this.updateResponsiveLayout();
+    });
+  }
+
+  private updateResponsiveLayout(): void {
+    if (this.collapsed) {
+      return;
+    }
+    const panel = this.panels.get(this.activeTab);
+    const entries = this.panelGroups.get(this.activeTab);
+    if (!panel || !entries || entries.length === 0) {
+      return;
+    }
+
+    const available = panel.clientWidth - 16;
+    if (available <= 0) {
+      return;
+    }
+
+    for (const entry of entries) {
+      entry.element.classList.remove("is-collapsed");
+    }
+
+    const metrics: GroupLayoutMetric[] = entries.map((entry) => {
+      const expandedWidth = Math.ceil(entry.element.getBoundingClientRect().width);
+      const compactWidth = Math.min(
+        expandedWidth,
+        Math.max(82, entry.group.length * 7 + 44),
+      );
+      return {
+        group: entry.group,
+        expandedWidth,
+        compactWidth,
+        collapsible: entry.collapsible,
+      };
+    });
+
+    const toCollapse = selectCollapsedGroups(available, metrics, 2);
+    for (const entry of entries) {
+      entry.element.classList.toggle("is-collapsed", toCollapse.has(entry.group));
+    }
   }
 
   private buildDropdown(group: string, commands: CommandDefinition[]): HTMLElement {
