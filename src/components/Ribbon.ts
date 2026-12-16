@@ -1,0 +1,652 @@
+import {
+  COMMAND_TABS,
+  type CommandDefinition,
+  type CommandRegistry,
+  type CommandTab,
+} from "../commands/registry";
+
+export interface RibbonOptions {
+  commands: CommandRegistry;
+  onSelectRecentProject: (path: string) => void;
+}
+
+/** Commands pinned to the title bar, in order. */
+const QUICK_ACCESS_LEFT = ["workspace.sidebar", "file.save", "home.undo", "home.redo"];
+const QUICK_ACCESS_RIGHT = ["workspace.quickSwitcher", "file.export", "app.settings"];
+
+type ButtonVariant = "large" | "small" | "icon" | "segment";
+
+interface ButtonControl {
+  id: string;
+  element: HTMLButtonElement;
+  label?: HTMLElement;
+  icon?: HTMLElement;
+  iconSize: number;
+}
+
+interface DropdownControl {
+  group: string;
+  trigger: HTMLButtonElement;
+  labelEl: HTMLElement;
+  commands: CommandDefinition[];
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function iconSvg(body: string, viewBox: string, size: number): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", viewBox);
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.65");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = body;
+  return svg;
+}
+
+function chevron(): SVGSVGElement {
+  return iconSvg('<path d="m4 6 4 4 4-4"/>', "0 0 16 16", 12);
+}
+
+/**
+ * Office-style ribbon: a title bar with quick-access commands and the document
+ * name, a tab strip, and one body per tab built from the command registry.
+ * Every button is a registry command, so enablement, toggles and icons stay in
+ * one place.
+ */
+export class Ribbon {
+  readonly element: HTMLElement;
+  private readonly commands: CommandRegistry;
+  private readonly onSelectRecentProject: (path: string) => void;
+
+  private readonly tabStrip: HTMLElement;
+  private readonly panels = new Map<CommandTab, HTMLElement>();
+  private readonly tabButtons = new Map<CommandTab, HTMLButtonElement>();
+  private readonly controls: ButtonControl[] = [];
+  private readonly dropdowns: DropdownControl[] = [];
+
+  private readonly titleEl: HTMLElement;
+  private readonly dirtyDotEl: HTMLElement;
+  private readonly statusTagEl: HTMLElement;
+
+  private readonly recentTrigger: HTMLButtonElement;
+  private readonly recentLabel: HTMLElement;
+  private recentProjects: string[] = [];
+  private currentProject: string | null = null;
+
+  private activeTab: CommandTab = "home";
+  private openMenuEl: HTMLElement | null = null;
+  private openMenuTrigger: HTMLElement | null = null;
+
+  constructor(options: RibbonOptions) {
+    this.commands = options.commands;
+    this.onSelectRecentProject = options.onSelectRecentProject;
+
+    this.element = document.createElement("header");
+    this.element.className = "ribbon";
+
+    // --- Title bar ---
+    const titleBar = document.createElement("div");
+    titleBar.className = "ribbon-titlebar";
+
+    const left = document.createElement("div");
+    left.className = "ribbon-qa";
+    for (const id of QUICK_ACCESS_LEFT) {
+      const control = this.createButton(this.commands.require(id), "icon");
+      left.appendChild(control.element);
+    }
+    titleBar.appendChild(left);
+
+    const doc = document.createElement("div");
+    doc.className = "ribbon-doc";
+
+    this.dirtyDotEl = document.createElement("span");
+    this.dirtyDotEl.className = "ribbon-dirty-dot";
+    this.dirtyDotEl.title = "Unsaved changes";
+    this.dirtyDotEl.textContent = "●";
+    this.dirtyDotEl.hidden = true;
+
+    this.titleEl = document.createElement("span");
+    this.titleEl.className = "ribbon-doc-name";
+    this.titleEl.textContent = "No file open";
+
+    this.statusTagEl = document.createElement("span");
+    this.statusTagEl.className = "ribbon-doc-tag";
+
+    doc.append(this.dirtyDotEl, this.titleEl, this.statusTagEl);
+    titleBar.appendChild(doc);
+
+    const right = document.createElement("div");
+    right.className = "ribbon-qa ribbon-qa-right";
+
+    const search = this.createButton(this.commands.require("workspace.quickSwitcher"), "icon");
+    search.element.classList.add("ribbon-search-btn");
+    search.element.append(
+      this.buildSearchLabel(),
+    );
+    right.appendChild(search.element);
+
+    for (const id of QUICK_ACCESS_RIGHT.filter((qid) => qid !== "workspace.quickSwitcher")) {
+      const control = this.createButton(this.commands.require(id), "icon");
+      right.appendChild(control.element);
+    }
+
+    const recentWrap = document.createElement("div");
+    recentWrap.className = "ribbon-dropdown";
+    this.recentTrigger = document.createElement("button");
+    this.recentTrigger.type = "button";
+    this.recentTrigger.className = "ribbon-btn ribbon-btn-small ribbon-recent-trigger";
+    this.recentTrigger.setAttribute("aria-haspopup", "menu");
+    this.recentTrigger.setAttribute("aria-expanded", "false");
+    this.recentTrigger.title = "Switch recent project";
+    this.recentLabel = document.createElement("span");
+    this.recentLabel.className = "ribbon-btn-label";
+    this.recentLabel.textContent = "Workspace";
+    this.recentTrigger.append(this.recentLabel, chevron());
+    this.recentTrigger.addEventListener("click", () => this.toggleRecentMenu());
+    recentWrap.appendChild(this.recentTrigger);
+
+    right.appendChild(recentWrap);
+    titleBar.appendChild(right);
+    this.element.appendChild(titleBar);
+
+    // --- Tab strip ---
+    this.tabStrip = document.createElement("div");
+    this.tabStrip.className = "ribbon-tabs";
+    this.tabStrip.setAttribute("role", "tablist");
+    this.tabStrip.setAttribute("aria-label", "Ribbon tabs");
+
+    for (const tab of COMMAND_TABS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "ribbon-tab";
+      button.dataset.tab = tab.id;
+      button.textContent = tab.label;
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-controls", `ribbon-panel-${tab.id}`);
+      button.setAttribute("aria-selected", "false");
+      button.tabIndex = -1;
+      button.addEventListener("click", () => this.setActiveTab(tab.id));
+      button.addEventListener("keydown", (event) => this.handleTabKey(event, tab.id));
+      this.tabButtons.set(tab.id, button);
+      this.tabStrip.appendChild(button);
+    }
+    this.element.appendChild(this.tabStrip);
+
+    // --- Bodies ---
+    const body = document.createElement("div");
+    body.className = "ribbon-body";
+
+    for (const tab of COMMAND_TABS) {
+      const panel = document.createElement("div");
+      panel.className = "ribbon-panel";
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-label", tab.label);
+      panel.id = `ribbon-panel-${tab.id}`;
+      this.buildPanel(panel, tab.id);
+      this.panels.set(tab.id, panel);
+      body.appendChild(panel);
+    }
+    this.element.appendChild(body);
+
+    this.commands.subscribe(() => this.sync());
+    this.setActiveTab("home");
+    this.sync();
+  }
+
+  // --- Public API used by main.ts ---
+
+  setActiveTab(tab: CommandTab): void {
+    this.activeTab = tab;
+    for (const [id, button] of this.tabButtons) {
+      const active = id === tab;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", String(active));
+      button.tabIndex = active ? 0 : -1;
+    }
+    for (const [id, panel] of this.panels) {
+      panel.classList.toggle("hidden", id !== tab);
+    }
+    this.closeMenu();
+  }
+
+  updateDocumentInfo(name: string, path: string | null, isDirty: boolean, isSample: boolean): void {
+    this.titleEl.textContent = name;
+    this.titleEl.title = path ?? name;
+    this.dirtyDotEl.hidden = !isDirty;
+    if (isDirty) {
+      this.statusTagEl.textContent = "— Modified";
+    } else if (isSample) {
+      this.statusTagEl.textContent = "— Sample";
+    } else if (!path) {
+      this.statusTagEl.textContent = "— Unsaved";
+    } else {
+      this.statusTagEl.textContent = "";
+    }
+    this.sync();
+  }
+
+  setRecentProjects(projects: string[], currentProject: string | null): void {
+    this.recentProjects = [...projects];
+    this.currentProject = currentProject;
+    const currentName = currentProject
+      ? (currentProject.split(/[\\/]/).filter(Boolean).pop() ?? currentProject)
+      : "Workspace";
+    this.recentLabel.textContent = currentName;
+    this.recentTrigger.title = currentProject
+      ? `Current workspace: ${currentProject}`
+      : "Switch recent project";
+    this.recentTrigger.classList.toggle("has-project", currentProject !== null);
+  }
+
+  // --- Building blocks ---
+
+  private buildSearchLabel(): HTMLElement {
+    const wrap = document.createElement("span");
+    wrap.className = "ribbon-search-text";
+    const text = document.createElement("span");
+    text.textContent = "Search files…";
+    const kbd = document.createElement("kbd");
+    kbd.textContent = "Ctrl+P";
+    wrap.append(text, kbd);
+    return wrap;
+  }
+
+  private buildPanel(panel: HTMLElement, tab: CommandTab): void {
+    const commands = this.commands.inTab(tab);
+    if (commands.length === 0) {
+      return;
+    }
+
+    // Preserve catalogue order while grouping by the command's group heading.
+    const groups = new Map<string, CommandDefinition[]>();
+    for (const command of commands) {
+      const list = groups.get(command.group);
+      if (list) {
+        list.push(command);
+      } else {
+        groups.set(command.group, [command]);
+      }
+    }
+
+    for (const [group, groupCommands] of groups) {
+      panel.appendChild(this.buildGroup(group, groupCommands));
+    }
+  }
+
+  private buildGroup(group: string, commands: CommandDefinition[]): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "ribbon-group";
+
+    const items = document.createElement("div");
+    items.className = "ribbon-group-items";
+
+    const mode = commands.some((command) => command.placement?.dropdown)
+      ? "dropdown"
+      : commands.some((command) => command.placement?.segmented)
+        ? "segmented"
+        : "buttons";
+
+    if (mode === "dropdown") {
+      items.appendChild(this.buildDropdown(group, commands));
+    } else if (mode === "segmented") {
+      const segmented = document.createElement("div");
+      segmented.className = "ribbon-segmented";
+      segmented.setAttribute("role", "group");
+      segmented.setAttribute("aria-label", group);
+      for (const command of commands) {
+        segmented.appendChild(this.createButton(command, "segment").element);
+      }
+      items.appendChild(segmented);
+    } else {
+      let column: HTMLElement | null = null;
+      for (const command of commands) {
+        const variant: ButtonVariant =
+          command.placement?.size === "large" ? "large" : "small";
+        if (variant === "large") {
+          column = null;
+          items.appendChild(this.createButton(command, "large").element);
+          continue;
+        }
+        if (!column) {
+          column = document.createElement("div");
+          column.className = "ribbon-group-col";
+          items.appendChild(column);
+          column.dataset.count = "0";
+        }
+        column.appendChild(this.createButton(command, "small").element);
+        const count = Number(column.dataset.count ?? "0") + 1;
+        column.dataset.count = String(count);
+        if (count >= 3) {
+          column = null;
+        }
+      }
+    }
+
+    wrap.appendChild(items);
+
+    const label = document.createElement("span");
+    label.className = "ribbon-group-label";
+    label.textContent = group;
+    wrap.appendChild(label);
+    return wrap;
+  }
+
+  private buildDropdown(group: string, commands: CommandDefinition[]): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "ribbon-dropdown";
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "ribbon-btn ribbon-btn-small ribbon-dropdown-trigger";
+    trigger.setAttribute("aria-haspopup", "menu");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.title = group;
+
+    const label = document.createElement("span");
+    label.className = "ribbon-btn-label";
+    label.textContent = group;
+    trigger.append(label, chevron());
+    trigger.addEventListener("click", () => {
+      if (this.openMenuTrigger === trigger) {
+        this.closeMenu();
+      } else {
+        this.openDropdownMenu(trigger, commands);
+      }
+    });
+
+    wrap.appendChild(trigger);
+    this.dropdowns.push({ group, trigger, labelEl: label, commands });
+    return wrap;
+  }
+
+  private createButton(command: CommandDefinition, variant: ButtonVariant): ButtonControl {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.command = command.id;
+    button.className = `ribbon-btn ribbon-btn-${variant}`;
+
+    const control: ButtonControl = { id: command.id, element: button, iconSize: 15 };
+
+    const icon = this.commands.icon(command.id);
+    if (icon) {
+      const size = variant === "large" ? 22 : variant === "icon" ? 16 : 15;
+      const iconHost = document.createElement("span");
+      iconHost.className = "ribbon-icon";
+      iconHost.appendChild(iconSvg(icon.body, icon.viewBox, size));
+      control.icon = iconHost;
+      control.iconSize = size;
+      button.appendChild(iconHost);
+    }
+
+    if (variant !== "icon") {
+      const label = document.createElement("span");
+      label.className = "ribbon-btn-label";
+      label.textContent = this.labelFor(command, variant);
+      control.label = label;
+      button.appendChild(label);
+    }
+
+    if (command.kind === "toggle" || command.kind === "radio") {
+      button.setAttribute("aria-pressed", "false");
+    }
+
+    button.addEventListener("click", () => {
+      this.commands.execute(command.id);
+      this.closeMenu();
+    });
+
+    if (variant === "icon") {
+      button.setAttribute("aria-label", this.commands.tooltip(command.id));
+    }
+
+    this.controls.push(control);
+    return control;
+  }
+
+  private labelFor(command: CommandDefinition, variant: ButtonVariant): string {
+    if (command.placement?.short) {
+      return command.placement.short;
+    }
+    if (variant === "large" && command.label.length > 20) {
+      return command.label.split(" ")[0] ?? command.label;
+    }
+    return command.label;
+  }
+
+  // --- State sync ---
+
+  private sync(): void {
+    this.closeMenu();
+    for (const control of this.controls) {
+      const command = this.commands.get(control.id);
+      if (!command) {
+        continue;
+      }
+      const available = this.commands.isEnabled(control.id);
+      control.element.disabled = !available;
+      control.element.title = available
+        ? this.commands.tooltip(control.id)
+        : this.commands.disabledTooltip(control.id);
+      const checked = this.commands.isChecked(control.id);
+      control.element.classList.toggle("active", checked);
+      if (command.kind === "toggle" || command.kind === "radio") {
+        control.element.setAttribute("aria-pressed", String(checked));
+      }
+
+      if (control.icon && command.iconFor) {
+        const icon = this.commands.icon(control.id);
+        if (icon) {
+          control.icon.replaceChildren(iconSvg(icon.body, icon.viewBox, control.iconSize));
+        }
+      }
+    }
+
+    for (const dropdown of this.dropdowns) {
+      dropdown.labelEl.textContent = this.dropdownLabel(dropdown);
+    }
+  }
+
+  private dropdownLabel(dropdown: DropdownControl): string {
+    const checked = dropdown.commands.filter((command) => this.commands.isChecked(command.id));
+    if (checked.length === 1 && checked[0].kind === "radio") {
+      return `${dropdown.group}: ${checked[0].label}`;
+    }
+    return dropdown.group;
+  }
+
+  // --- Menus ---
+
+  private toggleRecentMenu(): void {
+    if (this.openMenuTrigger === this.recentTrigger) {
+      this.closeMenu();
+      return;
+    }
+    this.closeMenu();
+    const menu = document.createElement("div");
+    menu.className = "ribbon-menu ribbon-menu-fixed";
+    menu.setAttribute("role", "menu");
+
+    for (const path of this.recentProjects) {
+      const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "ribbon-menu-item";
+      item.setAttribute("role", "menuitem");
+      item.title = path;
+      item.textContent = name;
+      item.classList.toggle("active", path === this.currentProject);
+      item.addEventListener("click", () => {
+        this.closeMenu();
+        this.onSelectRecentProject(path);
+      });
+      menu.appendChild(item);
+    }
+
+    if (this.recentProjects.length > 0 || this.currentProject) {
+      menu.appendChild(this.menuSeparator());
+    }
+    if (this.currentProject) {
+      menu.appendChild(this.menuCommand(this.commands.require("file.closeWorkspace")));
+    }
+    menu.appendChild(this.menuCommand(this.commands.require("file.openFolder")));
+
+    this.showMenu(this.recentTrigger, menu);
+  }
+
+  private openDropdownMenu(trigger: HTMLElement, commands: CommandDefinition[]): void {
+    this.closeMenu();
+    const menu = document.createElement("div");
+    menu.className = "ribbon-menu ribbon-menu-fixed";
+    menu.setAttribute("role", "menu");
+    for (const command of commands) {
+      menu.appendChild(this.menuCommand(command));
+    }
+    this.showMenu(trigger, menu);
+  }
+
+  private menuCommand(command: CommandDefinition): HTMLButtonElement {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "ribbon-menu-item";
+    item.setAttribute("role", "menuitem");
+    item.classList.toggle("active", this.commands.isChecked(command.id));
+    item.disabled = !this.commands.isEnabled(command.id);
+    item.title = item.disabled
+      ? this.commands.disabledTooltip(command.id)
+      : this.commands.tooltip(command.id);
+
+    const icon = this.commands.icon(command.id);
+    if (icon) {
+      const host = document.createElement("span");
+      host.className = "ribbon-menu-icon";
+      host.appendChild(iconSvg(icon.body, icon.viewBox, 14));
+      item.appendChild(host);
+    }
+
+    const label = document.createElement("span");
+    label.className = "ribbon-menu-label";
+    label.textContent = command.label;
+    item.appendChild(label);
+
+    if (command.shortcut) {
+      const kbd = document.createElement("kbd");
+      kbd.textContent = command.shortcut;
+      item.appendChild(kbd);
+    }
+
+    item.addEventListener("click", () => {
+      this.closeMenu();
+      this.commands.execute(command.id);
+    });
+    return item;
+  }
+
+  private menuSeparator(): HTMLElement {
+    const sep = document.createElement("div");
+    sep.className = "ribbon-menu-separator";
+    sep.setAttribute("role", "separator");
+    return sep;
+  }
+
+  private showMenu(trigger: HTMLElement, menu: HTMLElement): void {
+    document.body.appendChild(menu);
+    const rect = trigger.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const left = Math.min(rect.left, window.innerWidth - menuRect.width - 8);
+    const top =
+      rect.bottom + menuRect.height + 8 > window.innerHeight
+        ? Math.max(8, rect.top - menuRect.height - 4)
+        : rect.bottom + 4;
+    menu.style.left = `${Math.max(8, left)}px`;
+    menu.style.top = `${top}px`;
+
+    this.openMenuEl = menu;
+    this.openMenuTrigger = trigger;
+    trigger.setAttribute("aria-expanded", "true");
+
+    document.addEventListener("mousedown", this.handleOutsideClick, true);
+    document.addEventListener("keydown", this.handleMenuKey, true);
+    window.addEventListener("resize", this.closeMenu);
+    window.addEventListener("scroll", this.closeMenu, true);
+  }
+
+  private closeMenu = (): void => {
+    if (this.openMenuEl) {
+      this.openMenuEl.remove();
+      this.openMenuEl = null;
+    }
+    if (this.openMenuTrigger) {
+      this.openMenuTrigger.setAttribute("aria-expanded", "false");
+      this.openMenuTrigger = null;
+    }
+    document.removeEventListener("mousedown", this.handleOutsideClick, true);
+    document.removeEventListener("keydown", this.handleMenuKey, true);
+    window.removeEventListener("resize", this.closeMenu);
+    window.removeEventListener("scroll", this.closeMenu, true);
+  };
+
+  private handleOutsideClick = (event: MouseEvent): void => {
+    const target = event.target as Node | null;
+    if (!target) {
+      return;
+    }
+    if (this.openMenuEl?.contains(target) || this.openMenuTrigger?.contains(target)) {
+      return;
+    }
+    this.closeMenu();
+  };
+
+  private handleMenuKey = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      this.closeMenu();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+      return;
+    }
+    const items = Array.from(
+      this.openMenuEl?.querySelectorAll<HTMLButtonElement>(".ribbon-menu-item:not(:disabled)") ?? [],
+    );
+    if (items.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const delta = event.key === "ArrowDown" ? 1 : -1;
+    const next = index === -1 ? 0 : (index + delta + items.length) % items.length;
+    items[next].focus();
+  };
+
+  // --- Tab keyboard navigation ---
+
+  private handleTabKey(event: KeyboardEvent, tab: CommandTab): void {
+    const index = COMMAND_TABS.findIndex((entry) => entry.id === tab);
+    let nextIndex = index;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % COMMAND_TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + COMMAND_TABS.length) % COMMAND_TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = COMMAND_TABS.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    const next = COMMAND_TABS[nextIndex].id;
+    this.setActiveTab(next);
+    this.tabButtons.get(next)?.focus();
+  }
+
+  /** Focuses the active tab, used by the F6-style cycle in the future. */
+  focusActiveTab(): void {
+    this.tabButtons.get(this.activeTab)?.focus();
+  }
+}

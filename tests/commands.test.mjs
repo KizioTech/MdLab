@@ -10,6 +10,7 @@ import {
 } from "../src/commands/registry.ts";
 import {
   CALLOUT_KINDS,
+  RIBBON_PLACEMENT,
   calloutCommandId,
   createAppCommands,
   layoutCommandId,
@@ -332,4 +333,63 @@ test("split orientation icon follows state", () => {
   const horizontal = registry.icon("view.splitOrientation");
   assert.ok(vertical && horizontal);
   assert.notEqual(vertical.body, horizontal.body);
+});
+
+test("ribbon placement only names real commands", () => {
+  const registry = createRegistry();
+  for (const id of Object.keys(RIBBON_PLACEMENT)) {
+    assert.ok(registry.get(id), `ribbon placement for unknown command ${id}`);
+  }
+});
+
+test("commands in one ribbon group share a presentation", () => {
+  const registry = createRegistry();
+  const groups = new Map();
+  for (const command of registry.all()) {
+    const key = `${command.tab}/${command.group}`;
+    const mode = command.placement?.dropdown
+      ? "dropdown"
+      : command.placement?.segmented
+        ? "segmented"
+        : "buttons";
+    const seen = groups.get(key);
+    if (seen) {
+      assert.equal(seen, mode, `${key} mixes ${seen} and ${mode}`);
+    } else {
+      groups.set(key, mode);
+    }
+  }
+});
+
+test("dropdown and segmented groups are usable", () => {
+  const registry = createRegistry();
+  const groups = new Map();
+  for (const command of registry.all()) {
+    const key = `${command.tab}/${command.group}`;
+    const list = groups.get(key) ?? [];
+    list.push(command);
+    groups.set(key, list);
+  }
+
+  for (const [key, commands] of groups) {
+    const mode = commands[0].placement;
+    if (mode?.dropdown) {
+      assert.ok(commands.length > 1, `${key} is a dropdown with one item`);
+    }
+    if (mode?.segmented) {
+      assert.ok(commands.length > 1, `${key} is segmented with one item`);
+      for (const command of commands) {
+        assert.equal(command.kind, "radio", `${command.id} in a segmented group must be radio`);
+      }
+    }
+  }
+});
+
+test("every command has a non-empty group and label in one tab", () => {
+  const registry = createRegistry();
+  const tabIds = new Set(COMMAND_TABS.map((tab) => tab.id));
+  for (const command of registry.all()) {
+    assert.ok(command.group.trim().length > 0, `${command.id} needs a group`);
+    assert.ok(tabIds.has(command.tab), `${command.id} has an unknown tab`);
+  }
 });

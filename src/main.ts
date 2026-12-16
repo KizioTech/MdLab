@@ -7,11 +7,10 @@ import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { CodeEditor } from "./editor/CodeEditor";
 import { MarkdownPreview } from "./preview/MarkdownPreview";
 import type { MathRenderConfig } from "./preview/mathRenderer";
-import { TopBar } from "./components/TopBar";
+import { Ribbon } from "./components/Ribbon";
 import { TabBar } from "./components/TabBar";
 import { FileTree } from "./components/FileTree";
 import { TocSidebar } from "./components/TocSidebar";
-import { EditorToolbar } from "./components/EditorToolbar";
 import { QuickSwitcher, type QuickSwitcherItem } from "./components/QuickSwitcher";
 import { SettingsModal, type SettingsPatch, type SettingsPreviewPatch, type SettingsSection } from "./components/SettingsModal";
 import { AppInfoModal, ISSUES_URL } from "./components/AppInfoModal";
@@ -77,7 +76,7 @@ function joinPath(dir: string, relative: string): string {
 
 class MarkdownLabApp {
   private readonly root: HTMLElement;
-  private readonly topBar: TopBar;
+  private readonly ribbon: Ribbon;
   private readonly fileTree: FileTree;
   private readonly sidebarDivider: HTMLElement;
   private readonly tocSidebar: TocSidebar;
@@ -87,7 +86,6 @@ class MarkdownLabApp {
   private readonly externalBannerText: HTMLElement;
   private readonly externalReloadBtn: HTMLButtonElement;
   private readonly externalDismissBtn: HTMLButtonElement;
-  private readonly editorToolbar: EditorToolbar;
   private readonly workspaceMain: HTMLElement;
   private readonly editorPane: HTMLElement;
   private readonly splitDivider: HTMLElement;
@@ -187,27 +185,12 @@ class MarkdownLabApp {
     const shell = document.createElement("div");
     shell.className = "app-shell";
 
-    this.topBar = new TopBar({
-      onToggleSidebar: () => this.toggleSidebar(),
-      onToggleToc: () => this.toggleToc(),
-      onNewFile: () => this.newTab(),
-      onNewFromTemplate: () => void this.openTemplateDialog(),
-      onOpenFile: () => void this.openFileDialog(),
-      onOpenFolder: () => void this.openFolderDialog(),
-      onCloseWorkspace: () => void this.closeProjectFolder(),
+    // The registry is built first: every piece of chrome below dispatches through it.
+    this.commands = new CommandRegistry(createAppCommands(this.createCommandHandlers()));
+
+    this.ribbon = new Ribbon({
+      commands: this.commands,
       onSelectRecentProject: (path) => void this.openProjectFolder(path, true),
-      onSaveFile: () => void this.saveActiveTab(false),
-      onOpenSample: () => void this.openSampleTab(),
-      onOpenQuickSwitcher: () => this.openQuickSwitcher(),
-      onOpenExport: () => this.openExportModal(),
-      onOpenPrintPreview: () => this.printPreviewModal.open(),
-      onOpenSettings: () => this.openSettingsModal("appearance"),
-      onOpenAbout: () => void this.appInfoModal.open(),
-      onToggleAutosave: () => this.toggleAutosave(),
-      onToggleSplitOrientation: () => this.toggleSplitOrientation(),
-      onChangeMode: (mode) => this.setViewMode(mode),
-      onChangeTheme: (theme) => this.setTheme(theme),
-      onChangeLayoutPreset: (preset) => void this.applyLayoutPreset(preset, true),
     });
 
     const bodyFrame = document.createElement("div");
@@ -263,26 +246,6 @@ class MarkdownLabApp {
     this.externalBanner.appendChild(this.externalBannerText);
     this.externalBanner.appendChild(bannerActions);
 
-    this.editorToolbar = new EditorToolbar({
-      onHeading: (level) => this.editor.toggleHeading(level),
-      onBold: () => this.editor.wrapSelection("**", "**", "bold text"),
-      onItalic: () => this.editor.wrapSelection("*", "*", "italic text"),
-      onInlineCode: () => this.editor.wrapSelection("`", "`", "code"),
-      onBulletList: () => this.editor.toggleLinePrefix("- "),
-      onOrderedList: () => this.editor.toggleLinePrefix("1. "),
-      onTaskList: () => this.editor.toggleLinePrefix("- [ ] "),
-      onQuote: () => this.editor.toggleLinePrefix("> "),
-      onAlign: (align) => this.editor.applyAlignment(align),
-      onAlignFigure: () => this.editor.insertAlignedFigure("center"),
-      onCodeBlock: () => this.openCodeDialog(),
-      onTable: () => this.openTableDialog(),
-      onEditTable: () => this.editTableAtCursor(),
-      onLink: () => this.openLinkDialog(),
-      onImage: () => this.openImageDialog(),
-      onMath: () => this.openMathDialog(),
-      onFind: () => this.editor.openFind(),
-    });
-
     this.workspaceMain = document.createElement("main");
     this.workspaceMain.className = "workspace-main";
 
@@ -319,7 +282,6 @@ class MarkdownLabApp {
 
     workspaceCol.appendChild(this.tabBar.element);
     workspaceCol.appendChild(this.externalBanner);
-    workspaceCol.appendChild(this.editorToolbar.element);
     workspaceCol.appendChild(this.workspaceMain);
     workspaceCol.appendChild(this.dashboardView.element);
 
@@ -358,7 +320,7 @@ class MarkdownLabApp {
     statusBar.appendChild(this.statusLeft);
     statusBar.appendChild(this.statusRight);
 
-    shell.appendChild(this.topBar.element);
+    shell.appendChild(this.ribbon.element);
     shell.appendChild(bodyFrame);
     shell.appendChild(statusBar);
     this.root.appendChild(shell);
@@ -444,8 +406,6 @@ class MarkdownLabApp {
       getStylesheets: () => this.loadedStylesheets,
       onPrintSystem: () => this.printActiveDocument(),
     });
-
-    this.commands = new CommandRegistry(createAppCommands(this.createCommandHandlers()));
 
     this.initSidebarResize();
     this.initTocResize();
@@ -589,15 +549,12 @@ class MarkdownLabApp {
     }
 
     applyAppearanceSettings(this.settings);
-    this.topBar.setTheme(this.settings.theme);
     this.preview.setLoadRemoteImages(this.settings.loadRemoteImages !== false);
-    this.topBar.setLayoutPreset(this.settings.layoutPreset);
     this.applySidebarState();
     this.applyTocState();
-    this.topBar.setAutosave(this.settings.autosave);
     this.setSplitOrientation(this.settings.splitOrientation, false);
     this.setViewMode(this.settings.viewMode, false);
-    this.topBar.updateRecentProjects(this.settings.recentProjects, this.settings.lastProject);
+    this.ribbon.setRecentProjects(this.settings.recentProjects, this.settings.lastProject);
     this.refreshMathBadge();
 
     void invoke<TexDetectionResult>("detect_tex", { forceRescan: false })
@@ -681,7 +638,6 @@ class MarkdownLabApp {
     const prevMode = document.documentElement.dataset.themeMode;
     this.settings.theme = theme;
     applyAppearanceSettings(this.settings);
-    this.topBar.setTheme(theme);
     this.refreshCommands();
     this.scheduleSettingsSave();
     const nextMode = document.documentElement.dataset.themeMode;
@@ -693,7 +649,6 @@ class MarkdownLabApp {
 
   private async applyLayoutPreset(preset: LayoutPreset, persist: boolean): Promise<void> {
     this.settings.layoutPreset = preset;
-    this.topBar.setLayoutPreset(preset);
     document.body.dataset.preset = preset;
 
     if (preset !== "dashboard") {
@@ -706,7 +661,6 @@ class MarkdownLabApp {
     this.dashboardView.setVisible(isDashboard);
 
     if (isDashboard) {
-      this.editorToolbar.setVisible(false);
       this.settings.sidebarVisible = false;
       this.settings.tocVisible = false;
       this.applySidebarState();
@@ -885,7 +839,6 @@ class MarkdownLabApp {
     this.settings.rawHtmlPolicy = patch.rawHtmlPolicy;
 
     applyAppearanceSettings(this.settings);
-    this.topBar.setTheme(patch.theme);
     this.preview.setLoadRemoteImages(patch.loadRemoteImages);
 
     const active = this.getActiveTab();
@@ -913,7 +866,6 @@ class MarkdownLabApp {
     this.settingsPreviewSnapshot = null;
 
     applyAppearanceSettings(this.settings);
-    this.topBar.setTheme(this.settings.theme);
     this.preview.setLoadRemoteImages(this.settings.loadRemoteImages);
 
     const active = this.getActiveTab();
@@ -963,8 +915,6 @@ class MarkdownLabApp {
     }
 
     applyAppearanceSettings(this.settings);
-    this.topBar.setTheme(this.settings.theme);
-    this.topBar.setAutosave(this.settings.autosave);
     this.preview.setLoadRemoteImages(this.settings.loadRemoteImages);
     this.refreshMathBadge();
     this.settingsPreviewSnapshot = null;
@@ -1496,7 +1446,7 @@ class MarkdownLabApp {
         { title: "Switch Project", kind: "warning" },
       );
       if (!ok) {
-        this.topBar.updateRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
+        this.ribbon.setRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
         return false;
       }
     }
@@ -1515,7 +1465,7 @@ class MarkdownLabApp {
       this.settings.lastProject = scanned.rootPath;
 
       this.fileTree.setProject(scanned, this.settings.recentProjects);
-      this.topBar.updateRecentProjects(this.settings.recentProjects, scanned.rootPath);
+      this.ribbon.setRecentProjects(this.settings.recentProjects, scanned.rootPath);
 
       this.tabs = [];
       this.activeTabId = null;
@@ -1578,7 +1528,7 @@ class MarkdownLabApp {
     this.activeTabId = null;
 
     this.fileTree.setProject(null, this.settings.recentProjects);
-    this.topBar.updateRecentProjects(this.settings.recentProjects, null);
+    this.ribbon.setRecentProjects(this.settings.recentProjects, null);
 
     this.editor.setState(this.editor.createState(""));
     this.fileTree.setActiveFile(null);
@@ -1618,14 +1568,14 @@ class MarkdownLabApp {
       (p) => normalizePath(p) !== norm,
     );
     this.fileTree.setProject(this.project, this.settings.recentProjects);
-    this.topBar.updateRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
+    this.ribbon.setRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
     this.scheduleSettingsSave();
   }
 
   private clearRecentProjects(): void {
     this.settings.recentProjects = this.project ? [this.project.rootPath] : [];
     this.fileTree.setProject(this.project, this.settings.recentProjects);
-    this.topBar.updateRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
+    this.ribbon.setRecentProjects(this.settings.recentProjects, this.project?.rootPath ?? null);
     this.scheduleSettingsSave();
   }
 
@@ -2021,14 +1971,14 @@ class MarkdownLabApp {
     this.tabBar.render(this.tabs, this.activeTabId);
 
     if (!tab) {
-      this.topBar.updateDocumentInfo("No file open", null, false, false);
+      this.ribbon.updateDocumentInfo("No file open", null, false, false);
       this.externalBanner.classList.add("hidden");
       this.statusLeft.textContent = this.project ? `Project: ${this.project.rootName}` : "No file open";
       document.title = "MarkdownLab";
       return;
     }
 
-    this.topBar.updateDocumentInfo(tab.name, tab.path, tab.isDirty, tab.isSample);
+    this.ribbon.updateDocumentInfo(tab.name, tab.path, tab.isDirty, tab.isSample);
     const locationLabel = tab.path ?? (tab.isSample ? "Bundled sample.md" : "Unsaved tab");
     this.statusLeft.textContent = tab.isDirty ? `${locationLabel} (modified)` : locationLabel;
     document.title = `${tab.isDirty ? "● " : ""}${tab.name} — MarkdownLab`;
@@ -2057,7 +2007,6 @@ class MarkdownLabApp {
     this.fileTree.element.classList.toggle("hidden", !visible);
     this.sidebarDivider.classList.toggle("hidden", !visible);
     this.fileTree.element.style.width = `${this.settings.sidebarWidth}px`;
-    this.topBar.setSidebarVisible(visible);
     this.refreshCommands();
   }
 
@@ -2072,13 +2021,11 @@ class MarkdownLabApp {
     this.tocSidebar.element.classList.toggle("hidden", !visible);
     this.tocDivider.classList.toggle("hidden", !visible);
     this.tocSidebar.element.style.width = `${this.settings.tocWidth}px`;
-    this.topBar.setTocVisible(visible);
     this.refreshCommands();
   }
 
   private toggleAutosave(): void {
     this.settings.autosave = !this.settings.autosave;
-    this.topBar.setAutosave(this.settings.autosave);
     this.scheduleSettingsSave();
     this.refreshCommands();
   }
@@ -2106,7 +2053,6 @@ class MarkdownLabApp {
       "aria-orientation",
       orientation === "vertical" ? "vertical" : "horizontal",
     );
-    this.topBar.setSplitOrientation(orientation);
     this.applySplitFlex();
     this.refreshCommands();
     if (persist) {
@@ -2117,7 +2063,6 @@ class MarkdownLabApp {
   private setViewMode(mode: ViewMode, persist = true): void {
     if (this.settings.layoutPreset === "dashboard") {
       this.settings.layoutPreset = this.lastNonDashboardPreset;
-      this.topBar.setLayoutPreset(this.settings.layoutPreset);
       document.body.dataset.preset = this.settings.layoutPreset;
       this.tabBar.element.classList.remove("hidden");
       this.workspaceMain.classList.remove("hidden");
@@ -2125,12 +2070,10 @@ class MarkdownLabApp {
     }
 
     this.settings.viewMode = mode;
-    this.topBar.setViewMode(mode);
 
     const showEditor = mode === "code" || mode === "split";
     const showPreview = mode === "preview" || mode === "split";
 
-    this.editorToolbar.setVisible(true);
     this.editorPane.classList.toggle("hidden", !showEditor);
     this.previewPane.classList.toggle("hidden", !showPreview);
     this.splitDivider.classList.toggle("hidden", mode !== "split");

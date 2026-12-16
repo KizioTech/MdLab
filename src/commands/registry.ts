@@ -84,6 +84,18 @@ export interface CommandIcon {
 
 export type CommandKind = "action" | "toggle" | "radio";
 
+/** How a command appears in the ribbon; the default is a small button. */
+export interface RibbonPlacement {
+  /** Large buttons show the icon above the label, like an Office ribbon. */
+  size?: "large" | "small";
+  /** Compact label used when the full label is too wide. */
+  short?: string;
+  /** Render this group as one dropdown; the label follows the checked item. */
+  dropdown?: boolean;
+  /** Render this group as a segmented control (mutually exclusive radios). */
+  segmented?: boolean;
+}
+
 export interface CommandDefinition {
   id: string;
   /** Short name used by the ribbon, menus and command search. */
@@ -99,6 +111,8 @@ export interface CommandDefinition {
   /** Chord that dispatches the command from the keyboard. */
   keys?: KeyBinding;
   kind?: CommandKind;
+  /** Ribbon presentation; see RibbonPlacement. */
+  placement?: RibbonPlacement;
   checked?: (state: CommandState) => boolean;
   enabledWhen?: (state: CommandState) => CommandAvailability;
   /** Icon may change with state, e.g. split orientation. */

@@ -9,6 +9,7 @@ import {
   type CommandIcon,
   type CommandState,
   type KeyBinding,
+  type RibbonPlacement,
 } from "./registry.ts";
 
 export type CalloutKind =
@@ -210,8 +211,88 @@ const needsWorkspace = (state: CommandState) =>
   state.hasWorkspace ? enabled() : disabled("Open a workspace folder first.");
 
 /**
- * The single catalog of commands the app can run. TopBar, the formatting
- * toolbar, the keyboard router and (later) the ribbon all read from this list.
+ * Presentation-only metadata for the ribbon. Kept separate from the command
+ * definitions so behaviour stays readable, and so a future customisation layer
+ * can override one map instead of every command.
+ */
+export const RIBBON_PLACEMENT: Record<string, RibbonPlacement> = {
+  "file.new": { size: "large" },
+  "file.newTemplate": { size: "small", short: "Template" },
+  "file.open": { size: "large" },
+  "file.openFolder": { size: "small", short: "Folder" },
+  "file.save": { size: "large" },
+  "file.saveAs": { size: "small", short: "Save As" },
+  "file.closeWorkspace": { size: "small" },
+  "file.export": { size: "large" },
+  "file.printPreview": { size: "small", short: "Print" },
+  "home.undo": { size: "small" },
+  "home.redo": { size: "small" },
+  "home.bold": { size: "small" },
+  "home.italic": { size: "small" },
+  "home.strikethrough": { size: "small", short: "Strike" },
+  "home.inlineCode": { size: "small", short: "Code" },
+  "home.heading1": { size: "small", short: "H1" },
+  "home.heading2": { size: "small", short: "H2" },
+  "home.heading3": { size: "small", short: "H3" },
+  "home.bulletList": { size: "small", short: "Bullets" },
+  "home.orderedList": { size: "small", short: "Numbers" },
+  "home.taskList": { size: "small", short: "Tasks" },
+  "home.quote": { size: "small", short: "Quote" },
+  "home.align.left": { dropdown: true },
+  "home.align.figure": { dropdown: true },
+  "home.align.clear": { dropdown: true },
+  "home.find": { size: "small" },
+  "insert.table": { size: "large" },
+  "insert.editTable": { size: "small", short: "Edit table" },
+  "insert.link": { size: "large" },
+  "insert.image": { size: "large" },
+  "insert.codeBlock": { size: "large", short: "Code" },
+  "insert.math": { size: "large" },
+  "insert.mermaid": { size: "small", short: "Mermaid" },
+  "insert.hr": { size: "small", short: "Rule" },
+  "insert.quiz": { size: "small", short: "Quiz" },
+  "workspace.sidebar": { size: "large", short: "Files" },
+  "workspace.outline": { size: "large", short: "Outline" },
+  "workspace.quickSwitcher": { size: "small", short: "Search" },
+  "workspace.reveal": { size: "small", short: "Reveal" },
+  "workspace.collapseAll": { size: "small", short: "Collapse" },
+  "workspace.fileFilter": { size: "small", short: "Filter" },
+  "review.validate": { size: "large" },
+  "view.code": { segmented: true },
+  "view.split": { segmented: true },
+  "view.preview": { segmented: true },
+  "view.cycleModes": { size: "small", short: "Cycle" },
+  "view.splitOrientation": { size: "small", short: "Split axis" },
+  "view.stylesheets": { size: "small", short: "CSS" },
+  "help.sample": { size: "large" },
+  "help.shortcuts": { size: "large", short: "Shortcuts" },
+  "help.whatsNew": { size: "small" },
+  "help.about": { size: "small" },
+  "help.reportIssue": { size: "small", short: "Report" },
+  "app.settings": { size: "small" },
+  "app.autosave": { size: "small" },
+  "tab.close": { size: "small" },
+  "tab.next": { size: "small", short: "Next tab" },
+  "tab.previous": { size: "small", short: "Previous tab" },
+};
+
+/** Themes, layouts, alignments, callouts and lint rules collapse into dropdowns. */
+const DROPDOWN_GROUPS = new Set(["Theme", "Layout", "Alignment", "Callouts", "Lint Rules"]);
+
+function applyRibbonPlacement(commands: CommandDefinition[]): CommandDefinition[] {
+  return commands.map((command) => {
+    const placement = RIBBON_PLACEMENT[command.id];
+    const dropdown = DROPDOWN_GROUPS.has(command.group);
+    if (!placement && !dropdown) {
+      return command;
+    }
+    return { ...command, placement: { ...placement, ...(dropdown ? { dropdown } : {}) } };
+  });
+}
+
+/**
+ * The single catalog of commands the app can run. The ribbon, the command
+ * search, the keyboard router and the menus all read from this list.
  */
 export function createAppCommands(handlers: CommandHandlers): CommandDefinition[] {
   const commands: CommandDefinition[] = [
@@ -705,7 +786,7 @@ export function createAppCommands(handlers: CommandHandlers): CommandDefinition[
       id: "view.cycleModes",
       label: "Cycle View Mode",
       tab: "view",
-      group: "Modes",
+      group: "View Options",
       ...chord("\\"),
       run: handlers.cycleViewMode,
     },
@@ -714,7 +795,7 @@ export function createAppCommands(handlers: CommandHandlers): CommandDefinition[
       label: "Split Orientation",
       title: "Toggle Vertical / Horizontal Split",
       tab: "view",
-      group: "Modes",
+      group: "View Options",
       icon: COMMAND_ICONS.splitVert,
       iconFor: (state) =>
         state.splitOrientation === "vertical" ? COMMAND_ICONS.splitVert : COMMAND_ICONS.splitHoriz,
@@ -746,7 +827,7 @@ export function createAppCommands(handlers: CommandHandlers): CommandDefinition[
         id: themeCommandId(theme.id),
         label: theme.label,
         tab: "view",
-        group: "Appearance",
+        group: "Theme",
         kind: "radio",
         checked: (state) => state.theme === theme.id,
         run: () => handlers.setTheme(theme.id),
@@ -858,5 +939,5 @@ export function createAppCommands(handlers: CommandHandlers): CommandDefinition[
     },
   ];
 
-  return commands;
+  return applyRibbonPlacement(commands);
 }
