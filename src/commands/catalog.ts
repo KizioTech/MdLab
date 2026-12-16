@@ -101,6 +101,7 @@ export interface CommandHandlers {
   openAbout: () => void;
   reportIssue: () => void;
   openSettings: () => void;
+  focusCommandSearch: () => void;
   toggleAutosave: () => void;
   closeTab: () => void;
   nextTab: () => void;
@@ -277,6 +278,7 @@ export const RIBBON_PLACEMENT: Record<string, RibbonPlacement> = {
   "help.about": { size: "small" },
   "help.reportIssue": { size: "small", short: "Report" },
   "app.settings": { size: "small", hiddenInTab: true },
+  "app.commandSearch": { size: "small", hiddenInTab: true },
   "app.autosave": { size: "small", hiddenInTab: true },
   "tab.close": { size: "small", hiddenInTab: true },
   "tab.next": { size: "small", short: "Next tab", hiddenInTab: true },
@@ -943,6 +945,16 @@ export function createAppCommands(handlers: CommandHandlers): CommandDefinition[
       icon: COMMAND_ICONS.settings,
       ...chord(","),
       run: handlers.openSettings,
+    },
+    {
+      id: "app.commandSearch",
+      label: "Search Commands",
+      title: "Find and run any command by name",
+      tab: "help",
+      group: "Learn",
+      icon: COMMAND_ICONS.search,
+      ...chord("p", { shift: true }),
+      run: handlers.focusCommandSearch,
     },
     {
       id: "app.autosave",

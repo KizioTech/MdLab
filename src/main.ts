@@ -516,6 +516,7 @@ class MarkdownLabApp {
       openAbout: () => void this.appInfoModal.open("overview"),
       reportIssue: () => window.open(ISSUES_URL, "_blank", "noopener,noreferrer"),
       openSettings: () => this.openSettingsModal("appearance"),
+      focusCommandSearch: () => this.ribbon.focusCommandSearch(),
       toggleAutosave: () => this.toggleAutosave(),
       closeTab: () => {
         if (this.activeTabId) {

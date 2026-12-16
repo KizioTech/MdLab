@@ -4,6 +4,7 @@ import {
   type CommandRegistry,
   type CommandTab,
 } from "../commands/registry";
+import { searchCommands, type CommandSearchHit } from "../commands/search";
 
 export interface RibbonOptions {
   commands: CommandRegistry;
@@ -80,6 +81,11 @@ export class Ribbon {
 
   private readonly recentTrigger: HTMLButtonElement;
   private readonly recentLabel: HTMLElement;
+  private readonly cmdSearchWrap: HTMLElement;
+  private readonly cmdSearchInput: HTMLInputElement;
+  private cmdResultsEl: HTMLElement | null = null;
+  private cmdSearchHits: CommandSearchHit[] = [];
+  private cmdSearchSelected = 0;
   private recentProjects: string[] = [];
   private currentProject: string | null = null;
 
@@ -141,6 +147,27 @@ export class Ribbon {
       this.buildSearchLabel(),
     );
     right.appendChild(search.element);
+
+    this.cmdSearchWrap = document.createElement("div");
+    this.cmdSearchWrap.className = "ribbon-cmd-search";
+    const cmdIcon = document.createElement("span");
+    cmdIcon.className = "ribbon-cmd-search-icon";
+    cmdIcon.appendChild(iconSvg('<circle cx="8.5" cy="8.5" r="5"/><path d="M12.5 12.5 16.5 16.5"/>', "0 0 20 20", 13));
+    this.cmdSearchInput = document.createElement("input");
+    this.cmdSearchInput.type = "search";
+    this.cmdSearchInput.className = "ribbon-cmd-input";
+    this.cmdSearchInput.placeholder = "Search commands… (Ctrl+Shift+P)";
+    this.cmdSearchInput.setAttribute("aria-label", "Search commands");
+    this.cmdSearchInput.setAttribute("aria-haspopup", "listbox");
+    this.cmdSearchInput.setAttribute("aria-expanded", "false");
+    this.cmdSearchInput.addEventListener("focus", () => this.openCommandSearchResults());
+    this.cmdSearchInput.addEventListener("input", () => {
+      this.cmdSearchSelected = 0;
+      this.openCommandSearchResults();
+    });
+    this.cmdSearchInput.addEventListener("keydown", (event) => this.handleCommandSearchKey(event));
+    this.cmdSearchWrap.append(cmdIcon, this.cmdSearchInput);
+    right.appendChild(this.cmdSearchWrap);
 
     for (const id of QUICK_ACCESS_RIGHT.filter((qid) => qid !== "workspace.quickSwitcher")) {
       const control = this.createButton(this.commands.require(id), "icon");
@@ -796,8 +823,169 @@ export class Ribbon {
     this.tabButtons.get(next)?.focus();
   }
 
-  /** Focuses the active tab, used by the F6-style cycle in the future. */
+  /** Focuses the active tab, used by the F6-style cycle. */
   focusActiveTab(): void {
     this.tabButtons.get(this.activeTab)?.focus();
+  }
+
+  /** Focuses the ribbon command search input (`Ctrl+Shift+P`) and opens results. */
+  focusCommandSearch(): void {
+    this.cmdSearchInput.focus();
+    this.cmdSearchInput.select();
+    this.openCommandSearchResults();
+  }
+
+  private openCommandSearchResults(): void {
+    this.closeCommandSearch();
+    this.closeMenu();
+    const hits = searchCommands(this.commands, this.cmdSearchInput.value, 80);
+    this.cmdSearchHits = hits;
+    if (this.cmdSearchSelected >= hits.length) {
+      this.cmdSearchSelected = 0;
+    }
+
+    const menu = document.createElement("div");
+    menu.className = "ribbon-menu ribbon-cmd-results";
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", "Matching commands");
+
+    if (hits.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "ribbon-menu-empty";
+      empty.textContent = "No matching commands.";
+      menu.appendChild(empty);
+    } else {
+      hits.forEach((hit, index) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "ribbon-menu-item ribbon-cmd-result";
+        item.setAttribute("role", "option");
+        item.classList.toggle("active", index === this.cmdSearchSelected);
+        item.disabled = !hit.enabled;
+        item.title = hit.enabled
+          ? this.commands.tooltip(hit.command.id)
+          : (hit.reason ?? this.commands.disabledTooltip(hit.command.id));
+
+        const icon = this.commands.icon(hit.command.id);
+        if (icon) {
+          const host = document.createElement("span");
+          host.className = "ribbon-menu-icon";
+          host.appendChild(iconSvg(icon.body, icon.viewBox, 14));
+          item.appendChild(host);
+        }
+
+        const label = document.createElement("span");
+        label.className = "ribbon-menu-label";
+        label.textContent = hit.checked ? `✓ ${hit.command.label}` : hit.command.label;
+        item.appendChild(label);
+
+        const tabPill = document.createElement("span");
+        tabPill.className = "ribbon-cmd-tab-pill";
+        tabPill.textContent = hit.tabLabel;
+        item.appendChild(tabPill);
+
+        if (hit.shortcut) {
+          const kbd = document.createElement("kbd");
+          kbd.textContent = hit.shortcut;
+          item.appendChild(kbd);
+        }
+
+        item.addEventListener("mousedown", (event) => {
+          // Keep input focus until click runs so closeCommandSearch doesn't swallow the click.
+          event.preventDefault();
+        });
+        item.addEventListener("click", () => {
+          this.runSearchHit(hit);
+        });
+        menu.appendChild(item);
+      });
+    }
+
+    document.body.appendChild(menu);
+    const rect = this.cmdSearchWrap.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${rect.bottom + 4}px`;
+
+    this.cmdResultsEl = menu;
+    this.cmdSearchInput.setAttribute("aria-expanded", "true");
+    document.addEventListener("mousedown", this.handleCommandOutsideClick, true);
+    window.addEventListener("resize", this.closeCommandSearch);
+  }
+
+  private runSearchHit(hit: CommandSearchHit): void {
+    if (!hit.enabled) {
+      return;
+    }
+    this.closeCommandSearch();
+    this.cmdSearchInput.value = "";
+    this.commands.execute(hit.command.id);
+  }
+
+  private closeCommandSearch = (): void => {
+    if (this.cmdResultsEl) {
+      this.cmdResultsEl.remove();
+      this.cmdResultsEl = null;
+    }
+    this.cmdSearchInput.setAttribute("aria-expanded", "false");
+    document.removeEventListener("mousedown", this.handleCommandOutsideClick, true);
+    window.removeEventListener("resize", this.closeCommandSearch);
+  };
+
+  private handleCommandOutsideClick = (event: MouseEvent): void => {
+    const target = event.target as Node | null;
+    if (!target) {
+      return;
+    }
+    if (this.cmdResultsEl?.contains(target) || this.cmdSearchWrap.contains(target)) {
+      return;
+    }
+    this.closeCommandSearch();
+  };
+
+  private handleCommandSearchKey(event: KeyboardEvent): void {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      this.closeCommandSearch();
+      this.cmdSearchInput.value = "";
+      this.onExitFocus?.();
+      return;
+    }
+    if (this.cmdSearchHits.length === 0) {
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      this.cmdSearchSelected = (this.cmdSearchSelected + 1) % this.cmdSearchHits.length;
+      this.updateCommandSearchSelection();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      this.cmdSearchSelected =
+        (this.cmdSearchSelected - 1 + this.cmdSearchHits.length) % this.cmdSearchHits.length;
+      this.updateCommandSearchSelection();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const chosen =
+        this.cmdSearchHits[this.cmdSearchSelected] ??
+        this.cmdSearchHits.find((hit) => hit.enabled);
+      if (chosen) {
+        this.runSearchHit(chosen);
+      }
+    }
+  }
+
+  private updateCommandSearchSelection(): void {
+    if (!this.cmdResultsEl) {
+      return;
+    }
+    const items = Array.from(this.cmdResultsEl.querySelectorAll<HTMLElement>(".ribbon-cmd-result"));
+    items.forEach((item, index) => {
+      const selected = index === this.cmdSearchSelected;
+      item.classList.toggle("active", selected);
+      if (selected && typeof item.scrollIntoView === "function") {
+        item.scrollIntoView({ block: "nearest" });
+      }
+    });
   }
 }

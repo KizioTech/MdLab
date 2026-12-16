@@ -17,6 +17,7 @@ import {
   themeCommandId,
   viewModeCommandId,
 } from "../src/commands/catalog.ts";
+import { searchCommands } from "../src/commands/search.ts";
 
 /** Records every handler call so tests can assert dispatch without a DOM. */
 function handlerSpy() {
@@ -396,4 +397,25 @@ test("every command has a non-empty group and label in one tab", () => {
     assert.ok(command.group.trim().length > 0, `${command.id} needs a group`);
     assert.ok(tabIds.has(command.tab), `${command.id} has an unknown tab`);
   }
+});
+
+test("command search finds every registered command with tab and shortcut", () => {
+  const handlers = handlerSpy();
+  const registry = createRegistry(handlers, state({ hasDocument: true, hasWorkspace: true }));
+
+  for (const command of registry.all()) {
+    const hits = searchCommands(registry, command.label, 0);
+    const match = hits.find((hit) => hit.command.id === command.id);
+    assert.ok(match, `expected searchCommands("${command.label}") to find ${command.id}`);
+    assert.ok(match.tabLabel.length > 0);
+    assert.equal(match.shortcut, command.shortcut ?? null);
+  }
+
+  const saveHits = searchCommands(registry, "Save", 10);
+  assert.equal(saveHits[0].command.id, "file.save");
+  assert.equal(saveHits[0].tabLabel, "File");
+  assert.equal(saveHits[0].shortcut, "Ctrl+S");
+
+  assert.equal(registry.execute(saveHits[0].command.id), true);
+  assert.equal(handlers.calls[0].name, "save");
 });
