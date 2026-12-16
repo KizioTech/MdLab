@@ -159,6 +159,7 @@ class MarkdownLabApp {
       missingDescription: true,
       orphanSolution: true,
     },
+    ribbonCollapsed: false,
     globalPreviewStylesheet: "",
     globalPrintStylesheet: "",
     globalMacros: "",
@@ -191,6 +192,15 @@ class MarkdownLabApp {
     this.ribbon = new Ribbon({
       commands: this.commands,
       onSelectRecentProject: (path) => void this.openProjectFolder(path, true),
+      onCollapsedChange: (collapsed) => {
+        this.settings.ribbonCollapsed = collapsed;
+        this.scheduleSettingsSave();
+      },
+      onExitFocus: () => {
+        if (this.viewMode !== "preview") {
+          this.editor.focus();
+        }
+      },
     });
 
     const bodyFrame = document.createElement("div");
@@ -433,10 +443,16 @@ class MarkdownLabApp {
       toggleSidebar: () => this.toggleSidebar(),
       toggleOutline: () => this.toggleToc(),
       openQuickSwitcher: () => this.openQuickSwitcher(),
+      openDashboard: () =>
+        void this.applyLayoutPreset(
+          this.settings.layoutPreset === "dashboard" ? this.lastNonDashboardPreset : "dashboard",
+          true,
+        ),
       revealWorkspace: () => void this.revealActiveWorkspace(),
       collapseAllFiles: () => this.fileTree.collapseAll(),
       focusFileFilter: () => this.fileTree.focusFilter(),
       validateWorkspace: () => void this.validateActiveProject(),
+      toggleValidationPanel: () => void this.toggleValidationPanel(),
       setLintRule: (rule, value) => this.setLintRule(rule, value),
       undo: () => this.editor.undo(),
       redo: () => this.editor.redo(),
@@ -554,6 +570,7 @@ class MarkdownLabApp {
     this.applyTocState();
     this.setSplitOrientation(this.settings.splitOrientation, false);
     this.setViewMode(this.settings.viewMode, false);
+    this.ribbon.setCollapsed(Boolean(this.settings.ribbonCollapsed), false);
     this.ribbon.setRecentProjects(this.settings.recentProjects, this.settings.lastProject);
     this.refreshMathBadge();
 
@@ -1592,6 +1609,11 @@ class MarkdownLabApp {
       return;
     }
     try {
+      if (!this.settings.sidebarVisible) {
+        this.settings.sidebarVisible = true;
+        this.applySidebarState();
+        this.refreshCommands();
+      }
       const report = await invoke<WorkspaceValidationReport>("validate_project", {
         rootPath: this.project.rootPath,
         rawHtmlPolicy: this.settings.rawHtmlPolicy,
@@ -1600,6 +1622,22 @@ class MarkdownLabApp {
       this.fileTree.setValidationReport(report);
     } catch (err) {
       this.preview.showError(`Workspace validation failed: ${String(err)}`);
+    }
+  }
+
+  private async toggleValidationPanel(): Promise<void> {
+    if (!this.project) {
+      return;
+    }
+    if (!this.fileTree.hasValidationReport()) {
+      await this.validateActiveProject();
+      return;
+    }
+    const visible = this.fileTree.toggleValidationPanelVisible();
+    if (visible && !this.settings.sidebarVisible) {
+      this.settings.sidebarVisible = true;
+      this.applySidebarState();
+      this.refreshCommands();
     }
   }
 
@@ -2202,10 +2240,15 @@ class MarkdownLabApp {
 
   private initKeyboardShortcuts(): void {
     window.addEventListener("keydown", (e) => {
-      if (!(e.ctrlKey || e.metaKey)) {
+      if (document.querySelector(".modal-backdrop:not(.hidden)")) {
         return;
       }
-      if (document.querySelector(".modal-backdrop:not(.hidden)")) {
+      if (e.key === "F6" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        this.ribbon.focusActiveTab();
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey)) {
         return;
       }
       const command = this.commands.findByKey(e);

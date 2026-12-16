@@ -58,10 +58,12 @@ export interface CommandHandlers {
   toggleSidebar: () => void;
   toggleOutline: () => void;
   openQuickSwitcher: () => void;
+  openDashboard: () => void;
   revealWorkspace: () => void;
   collapseAllFiles: () => void;
   focusFileFilter: () => void;
   validateWorkspace: () => void;
+  toggleValidationPanel: () => void;
   setLintRule: (rule: keyof LintRuleConfig, value: boolean) => void;
   undo: () => void;
   redo: () => void;
@@ -160,6 +162,7 @@ export const COMMAND_ICONS = {
   shortcuts: icon20('<rect x="2.5" y="5" width="15" height="10" rx="2"/><path d="M5 8h1M8 8h1M11 8h1M14 8h1M6 11h1M9 11h1M12 11h1M8 13.5h4"/>'),
   lint: icon20('<path d="M5 10.5 8 13.5 15 6.5"/><circle cx="10" cy="10" r="7.5"/>'),
   validation: icon20('<path d="M4 5.5h5l1.5 1.5H16v9H4z"/><path d="m7.5 11 1.8 1.8 3.5-3.6"/>'),
+  autosave: icon20('<path d="M4 10a6 6 0 0 1 10.2-4.2L16 7.5"/><path d="M16 4v3.5h-3.5"/><path d="M16 10a6 6 0 0 1-10.2 4.2L4 12.5"/><path d="M4 16v-3.5h3.5"/>'),
 } satisfies Record<string, CommandIcon>;
 
 /** Builds the matching chord and its display string from one place. */
@@ -254,10 +257,14 @@ export const RIBBON_PLACEMENT: Record<string, RibbonPlacement> = {
   "workspace.sidebar": { size: "large", short: "Files" },
   "workspace.outline": { size: "large", short: "Outline" },
   "workspace.quickSwitcher": { size: "small", short: "Search" },
+  "workspace.dashboard": { size: "small", short: "Dashboard" },
   "workspace.reveal": { size: "small", short: "Reveal" },
   "workspace.collapseAll": { size: "small", short: "Collapse" },
   "workspace.fileFilter": { size: "small", short: "Filter" },
+  "workspace.close": { size: "small", short: "Close" },
   "review.validate": { size: "large" },
+  "review.validationPanel": { size: "small", short: "Panel" },
+  "review.printPreview": { size: "small", short: "Print" },
   "view.code": { segmented: true },
   "view.split": { segmented: true },
   "view.preview": { segmented: true },
@@ -269,11 +276,11 @@ export const RIBBON_PLACEMENT: Record<string, RibbonPlacement> = {
   "help.whatsNew": { size: "small" },
   "help.about": { size: "small" },
   "help.reportIssue": { size: "small", short: "Report" },
-  "app.settings": { size: "small" },
-  "app.autosave": { size: "small" },
-  "tab.close": { size: "small" },
-  "tab.next": { size: "small", short: "Next tab" },
-  "tab.previous": { size: "small", short: "Previous tab" },
+  "app.settings": { size: "small", hiddenInTab: true },
+  "app.autosave": { size: "small", hiddenInTab: true },
+  "tab.close": { size: "small", hiddenInTab: true },
+  "tab.next": { size: "small", short: "Next tab", hiddenInTab: true },
+  "tab.previous": { size: "small", short: "Previous tab", hiddenInTab: true },
 };
 
 /** Themes, layouts, alignments, callouts and lint rules collapse into dropdowns. */
@@ -698,6 +705,17 @@ export function createAppCommands(handlers: CommandHandlers): CommandDefinition[
       run: handlers.openQuickSwitcher,
     },
     {
+      id: "workspace.dashboard",
+      label: "Dashboard",
+      title: "Project Dashboard view",
+      tab: "workspace",
+      group: "Navigation",
+      icon: COMMAND_ICONS.dashboard,
+      kind: "toggle",
+      checked: (state) => state.layoutPreset === "dashboard",
+      run: handlers.openDashboard,
+    },
+    {
       id: "workspace.reveal",
       label: "Reveal in File Manager",
       tab: "workspace",
@@ -724,6 +742,15 @@ export function createAppCommands(handlers: CommandHandlers): CommandDefinition[
       enabledWhen: needsWorkspace,
       run: handlers.focusFileFilter,
     },
+    {
+      id: "workspace.close",
+      label: "Close Workspace",
+      tab: "workspace",
+      group: "Files",
+      icon: COMMAND_ICONS.closeWorkspace,
+      enabledWhen: needsWorkspace,
+      run: handlers.closeWorkspace,
+    },
 
     // --- Review ---
     {
@@ -734,6 +761,16 @@ export function createAppCommands(handlers: CommandHandlers): CommandDefinition[
       icon: COMMAND_ICONS.validation,
       enabledWhen: needsWorkspace,
       run: handlers.validateWorkspace,
+    },
+    {
+      id: "review.validationPanel",
+      label: "Validation Panel",
+      title: "Show or hide workspace validation results",
+      tab: "review",
+      group: "Validation",
+      icon: COMMAND_ICONS.validation,
+      enabledWhen: needsWorkspace,
+      run: handlers.toggleValidationPanel,
     },
     ...(Object.keys(LINT_RULE_LABELS) as Array<keyof LintRuleConfig>).map(
       (rule): CommandDefinition => ({
@@ -747,6 +784,15 @@ export function createAppCommands(handlers: CommandHandlers): CommandDefinition[
         run: (state) => handlers.setLintRule(rule, state.lintRules[rule] === false),
       }),
     ),
+    {
+      id: "review.printPreview",
+      label: "Print Preview",
+      title: "Print Preview (equations & project print CSS)",
+      tab: "review",
+      group: "Preview",
+      icon: COMMAND_ICONS.print,
+      run: handlers.openPrintPreview,
+    },
 
     // --- View ---
     {
@@ -904,6 +950,7 @@ export function createAppCommands(handlers: CommandHandlers): CommandDefinition[
       title: "Toggle AutoSave",
       tab: "view",
       group: "Application",
+      icon: COMMAND_ICONS.autosave,
       kind: "toggle",
       checked: (state) => state.autosave,
       run: handlers.toggleAutosave,

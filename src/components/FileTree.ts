@@ -191,6 +191,23 @@ export class FileTree {
     this.renderValidationPanel();
   }
 
+  hasValidationReport(): boolean {
+    return this.validationReport !== null;
+  }
+
+  isValidationPanelVisible(): boolean {
+    return this.validationReport !== null && !this.validationEl.classList.contains("hidden");
+  }
+
+  toggleValidationPanelVisible(): boolean {
+    if (!this.validationReport) {
+      return false;
+    }
+    const willShow = this.validationEl.classList.contains("hidden");
+    this.validationEl.classList.toggle("hidden", !willShow);
+    return willShow;
+  }
+
   /** Collapses every expanded folder. Used by the ribbon and command search. */
   collapseAll(): void {
     this.expandedDirs.clear();

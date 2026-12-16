@@ -94,6 +94,8 @@ export interface RibbonPlacement {
   dropdown?: boolean;
   /** Render this group as a segmented control (mutually exclusive radios). */
   segmented?: boolean;
+  /** Keep registered for quick access, shortcuts and search without rendering inside a tab panel. */
+  hiddenInTab?: boolean;
 }
 
 export interface CommandDefinition {

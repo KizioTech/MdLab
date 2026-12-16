@@ -8,11 +8,13 @@ import {
 export interface RibbonOptions {
   commands: CommandRegistry;
   onSelectRecentProject: (path: string) => void;
+  onCollapsedChange?: (collapsed: boolean) => void;
+  onExitFocus?: () => void;
 }
 
 /** Commands pinned to the title bar, in order. */
-const QUICK_ACCESS_LEFT = ["workspace.sidebar", "file.save", "home.undo", "home.redo"];
-const QUICK_ACCESS_RIGHT = ["workspace.quickSwitcher", "file.export", "app.settings"];
+const QUICK_ACCESS_LEFT = ["workspace.sidebar", "file.save", "home.undo", "home.redo", "app.autosave"];
+const QUICK_ACCESS_RIGHT = ["workspace.quickSwitcher", "file.export"];
 
 type ButtonVariant = "large" | "small" | "icon" | "segment";
 
@@ -62,8 +64,11 @@ export class Ribbon {
   readonly element: HTMLElement;
   private readonly commands: CommandRegistry;
   private readonly onSelectRecentProject: (path: string) => void;
+  private readonly onCollapsedChange?: (collapsed: boolean) => void;
+  private readonly onExitFocus?: () => void;
 
   private readonly tabStrip: HTMLElement;
+  private readonly collapseButton: HTMLButtonElement;
   private readonly panels = new Map<CommandTab, HTMLElement>();
   private readonly tabButtons = new Map<CommandTab, HTMLButtonElement>();
   private readonly controls: ButtonControl[] = [];
@@ -79,12 +84,15 @@ export class Ribbon {
   private currentProject: string | null = null;
 
   private activeTab: CommandTab = "home";
+  private collapsed = false;
   private openMenuEl: HTMLElement | null = null;
   private openMenuTrigger: HTMLElement | null = null;
 
   constructor(options: RibbonOptions) {
     this.commands = options.commands;
     this.onSelectRecentProject = options.onSelectRecentProject;
+    this.onCollapsedChange = options.onCollapsedChange;
+    this.onExitFocus = options.onExitFocus;
 
     this.element = document.createElement("header");
     this.element.className = "ribbon";
@@ -96,8 +104,12 @@ export class Ribbon {
     const left = document.createElement("div");
     left.className = "ribbon-qa";
     for (const id of QUICK_ACCESS_LEFT) {
-      const control = this.createButton(this.commands.require(id), "icon");
-      left.appendChild(control.element);
+      if (id === "app.autosave") {
+        left.appendChild(this.createAutosavePill());
+      } else {
+        const control = this.createButton(this.commands.require(id), "icon");
+        left.appendChild(control.element);
+      }
     }
     titleBar.appendChild(left);
 
@@ -169,12 +181,30 @@ export class Ribbon {
       button.setAttribute("role", "tab");
       button.setAttribute("aria-controls", `ribbon-panel-${tab.id}`);
       button.setAttribute("aria-selected", "false");
+      button.title = `${tab.label} tab (double-click to collapse or expand ribbon)`;
       button.tabIndex = -1;
       button.addEventListener("click", () => this.setActiveTab(tab.id));
+      button.addEventListener("dblclick", () => this.toggleCollapsed(true));
       button.addEventListener("keydown", (event) => this.handleTabKey(event, tab.id));
       this.tabButtons.set(tab.id, button);
       this.tabStrip.appendChild(button);
     }
+
+    const tabActions = document.createElement("div");
+    tabActions.className = "ribbon-tab-actions";
+
+    this.collapseButton = document.createElement("button");
+    this.collapseButton.type = "button";
+    this.collapseButton.className = "ribbon-btn ribbon-btn-icon ribbon-collapse-btn";
+    this.collapseButton.setAttribute("aria-expanded", "true");
+    this.collapseButton.addEventListener("click", () => this.toggleCollapsed(true));
+    this.updateCollapseButton();
+    tabActions.appendChild(this.collapseButton);
+
+    const settingsControl = this.createButton(this.commands.require("app.settings"), "icon");
+    tabActions.appendChild(settingsControl.element);
+
+    this.tabStrip.appendChild(tabActions);
     this.element.appendChild(this.tabStrip);
 
     // --- Bodies ---
@@ -194,11 +224,72 @@ export class Ribbon {
     this.element.appendChild(body);
 
     this.commands.subscribe(() => this.sync());
+    this.element.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !this.openMenuEl) {
+        this.onExitFocus?.();
+      }
+    });
     this.setActiveTab("home");
     this.sync();
   }
 
   // --- Public API used by main.ts ---
+
+  isCollapsed(): boolean {
+    return this.collapsed;
+  }
+
+  setCollapsed(collapsed: boolean, notify = false): void {
+    this.collapsed = collapsed;
+    this.element.classList.toggle("ribbon-collapsed", collapsed);
+    this.updateCollapseButton();
+    if (collapsed) {
+      this.closeMenu();
+    }
+    if (notify) {
+      this.onCollapsedChange?.(collapsed);
+    }
+  }
+
+  toggleCollapsed(notify = true): void {
+    this.setCollapsed(!this.collapsed, notify);
+  }
+
+  private updateCollapseButton(): void {
+    const icon = this.collapsed
+      ? '<path d="m4 6 4 4 4-4"/>'
+      : '<path d="m4 10 4-4 4 4"/>';
+    this.collapseButton.replaceChildren(iconSvg(icon, "0 0 16 16", 13));
+    const title = this.collapsed ? "Expand ribbon (double-click any tab)" : "Collapse ribbon (double-click any tab)";
+    this.collapseButton.title = title;
+    this.collapseButton.setAttribute("aria-label", title);
+    this.collapseButton.setAttribute("aria-expanded", String(!this.collapsed));
+  }
+
+  private createAutosavePill(): HTMLElement {
+    const command = this.commands.require("app.autosave");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.command = command.id;
+    button.className = "ribbon-btn ribbon-btn-small ribbon-autosave-btn";
+    button.setAttribute("aria-pressed", "false");
+
+    const dot = document.createElement("span");
+    dot.className = "ribbon-autosave-dot";
+    dot.setAttribute("aria-hidden", "true");
+
+    const label = document.createElement("span");
+    label.className = "ribbon-btn-label";
+    label.textContent = "AutoSave";
+
+    button.append(dot, label);
+    button.addEventListener("click", () => {
+      this.commands.execute(command.id);
+      this.closeMenu();
+    });
+    this.controls.push({ id: command.id, element: button, label, iconSize: 15 });
+    return button;
+  }
 
   setActiveTab(tab: CommandTab): void {
     this.activeTab = tab;
@@ -257,7 +348,7 @@ export class Ribbon {
   }
 
   private buildPanel(panel: HTMLElement, tab: CommandTab): void {
-    const commands = this.commands.inTab(tab);
+    const commands = this.commands.inTab(tab).filter((command) => !command.placement?.hiddenInTab);
     if (commands.length === 0) {
       return;
     }
@@ -276,6 +367,47 @@ export class Ribbon {
     for (const [group, groupCommands] of groups) {
       panel.appendChild(this.buildGroup(group, groupCommands));
     }
+
+    if (tab === "file") {
+      panel.appendChild(this.buildRecentProjectsGroup());
+    }
+  }
+
+  private buildRecentProjectsGroup(): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "ribbon-group";
+    wrap.dataset.group = "Recent";
+
+    const items = document.createElement("div");
+    items.className = "ribbon-group-items";
+
+    const triggerWrap = document.createElement("div");
+    triggerWrap.className = "ribbon-dropdown";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "ribbon-btn ribbon-btn-small ribbon-dropdown-trigger";
+    trigger.setAttribute("aria-haspopup", "menu");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.title = "Recent projects";
+    const label = document.createElement("span");
+    label.className = "ribbon-btn-label";
+    label.textContent = "Recent Projects";
+    trigger.append(label, chevron());
+    trigger.addEventListener("click", () => {
+      if (this.openMenuTrigger === trigger) {
+        this.closeMenu();
+      } else {
+        this.openRecentMenuFor(trigger);
+      }
+    });
+    triggerWrap.appendChild(trigger);
+    items.appendChild(triggerWrap);
+
+    const groupLabel = document.createElement("span");
+    groupLabel.className = "ribbon-group-label";
+    groupLabel.textContent = "Recent";
+    wrap.append(items, groupLabel);
+    return wrap;
   }
 
   private buildGroup(group: string, commands: CommandDefinition[]): HTMLElement {
@@ -466,6 +598,10 @@ export class Ribbon {
       this.closeMenu();
       return;
     }
+    this.openRecentMenuFor(this.recentTrigger);
+  }
+
+  private openRecentMenuFor(trigger: HTMLElement): void {
     this.closeMenu();
     const menu = document.createElement("div");
     menu.className = "ribbon-menu ribbon-menu-fixed";
@@ -487,15 +623,20 @@ export class Ribbon {
       menu.appendChild(item);
     }
 
-    if (this.recentProjects.length > 0 || this.currentProject) {
-      menu.appendChild(this.menuSeparator());
+    if (this.recentProjects.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "ribbon-menu-empty";
+      empty.textContent = "No recent projects yet";
+      menu.appendChild(empty);
     }
+
+    menu.appendChild(this.menuSeparator());
     if (this.currentProject) {
       menu.appendChild(this.menuCommand(this.commands.require("file.closeWorkspace")));
     }
     menu.appendChild(this.menuCommand(this.commands.require("file.openFolder")));
 
-    this.showMenu(this.recentTrigger, menu);
+    this.showMenu(trigger, menu);
   }
 
   private openDropdownMenu(trigger: HTMLElement, commands: CommandDefinition[]): void {
@@ -636,6 +777,16 @@ export class Ribbon {
       nextIndex = 0;
     } else if (event.key === "End") {
       nextIndex = COMMAND_TABS.length - 1;
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (this.collapsed) {
+        this.setCollapsed(false, true);
+      }
+      const firstBtn = this.panels
+        .get(tab)
+        ?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+      firstBtn?.focus();
+      return;
     } else {
       return;
     }

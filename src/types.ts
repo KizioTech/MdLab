@@ -220,6 +220,7 @@ export interface AppSettings {
   builtinMathEngine: BuiltinMathEngine;
   rawHtmlPolicy: RawHtmlPolicy;
   lintRules?: LintRuleConfig;
+  ribbonCollapsed?: boolean;
   globalPreviewStylesheet: string;
   globalPrintStylesheet: string;
   globalMacros: string;

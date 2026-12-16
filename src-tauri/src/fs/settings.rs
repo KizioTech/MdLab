@@ -75,6 +75,8 @@ pub struct AppSettings {
     pub raw_html_policy: String,
     #[serde(default)]
     pub lint_rules: mdlab_content::LintRuleConfig,
+    #[serde(default)]
+    pub ribbon_collapsed: bool,
     pub global_preview_stylesheet: String,
     pub global_print_stylesheet: String,
     pub global_macros: String,
@@ -111,6 +113,7 @@ impl Default for AppSettings {
             builtin_math_engine: "katex".to_owned(),
             raw_html_policy: "allow".to_owned(),
             lint_rules: mdlab_content::LintRuleConfig::default(),
+            ribbon_collapsed: false,
             global_preview_stylesheet: String::new(),
             global_print_stylesheet: String::new(),
             global_macros: String::new(),
