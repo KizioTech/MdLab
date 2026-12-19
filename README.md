@@ -50,7 +50,7 @@ MarkdownLab works fully on its own. Two optional tools unlock extra features:
   - **Code**, **Split** (vertical or horizontal), and **Preview** modes with `data-sourcepos` bidirectional synced scrolling and adaptive live debounce.
   - Two-row top command bar, rounded document tabs, and grouped Markdown formatting toolbar including interactive **Table / Link / Image / Code / Math** dialogs and an **Align ▾** control for text, images, and `<figure>` captions.
 - **Structured Document Authoring, Rendering & Validation:**
-  - CommonMark + GitHub Flavored Markdown (`comrak`) via the standalone `mdlab-render` library crate (`RenderOptions`, `RenderOptions::publishing()`, finished math HTML output, configurable raw HTML allow/warn/reject policies + sanitization).
+  - CommonMark + GitHub Flavored Markdown (`comrak`) via the shared `jmc-render` library crate from the sibling `jmc-academics` workspace (`RenderOptions`, `RenderOptions::publishing()`, finished math HTML output, configurable raw HTML allow/warn/reject policies + sanitization).
   - Typed YAML front matter with nested objects/lists validated against configurable project JSON Schemas (`schemas/frontmatter.schema.json`).
   - Framed academic & technical callout boxes (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`, `INFO`, `DEFINITION`, `THEOREM`, `PROOF`, `EXAMPLE`, `QUESTION`, and collapsible `SOLUTION` toggles) with optional same-line titles.
   - Schema-validated YAML fenced blocks (e.g. `quiz` via `schemas/quiz.schema.json`) rendering inline interactive previews or field-level validation errors, including LaTeX math inside blocks.
@@ -99,10 +99,16 @@ MarkdownLab works fully on its own. Two optional tools unlock extra features:
 
 ```bash
 git clone https://github.com/KizioTech/MdLab.git
+git clone https://github.com/KizioTech/jmc-academics.git
 cd MdLab
 npm install
 npx tauri dev
 ```
+
+`src-tauri/Cargo.toml` depends on the shared renderer at the sibling path
+`../jmc-academics/crates/jmc-render`, so clone `jmc-academics` next to `MdLab`.
+The renderer's build-time maths test uses the `katex` npm package from the
+`jmc-academics` checkout (`npm ci` there).
 
 ### Prerequisites (All Platforms)
 - **Rust** (stable, `rustc >= 1.80`) + `cargo`

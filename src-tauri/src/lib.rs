@@ -2,7 +2,7 @@ pub mod commands;
 pub mod error;
 pub mod export;
 pub mod fs;
-pub use mdlab_render as render;
+pub use jmc_render as render;
 pub mod tex;
 
 use std::path::Path;

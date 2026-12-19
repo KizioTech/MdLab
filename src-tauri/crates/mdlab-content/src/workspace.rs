@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::{parse_document, Anchorizer, Arena};
-use mdlab_render::{
+use jmc_render::{
     build_comrak_options, default_structured_blocks, render_markdown_with_options, RawHtmlPolicy,
     RenderError, RenderOptions, StructuredBlockConfig,
 };

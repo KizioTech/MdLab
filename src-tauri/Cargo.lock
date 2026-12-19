@@ -2137,6 +2137,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "jmc-render"
+version = "0.1.0"
+dependencies = [
+ "comrak",
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "yaml_serde",
+]
+
+[[package]]
 name = "jni"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2411,8 +2423,8 @@ version = "0.3.0"
 dependencies = [
  "comrak",
  "dirs 6.0.0",
+ "jmc-render",
  "mdlab-content",
- "mdlab-render",
  "notify",
  "serde",
  "serde_json",
@@ -2442,23 +2454,11 @@ name = "mdlab-content"
 version = "0.3.0"
 dependencies = [
  "comrak",
+ "jmc-render",
  "jsonschema",
- "mdlab-render",
  "serde",
  "serde_json",
  "walkdir",
- "yaml_serde",
-]
-
-[[package]]
-name = "mdlab-render"
-version = "0.3.0"
-dependencies = [
- "comrak",
- "jsonschema",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
  "yaml_serde",
 ]
 

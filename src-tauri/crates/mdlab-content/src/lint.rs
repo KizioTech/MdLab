@@ -1,6 +1,6 @@
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::{parse_document, Arena};
-use mdlab_render::{build_comrak_options, RenderOptions};
+use jmc_render::{build_comrak_options, RenderOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::frontmatter::extract_front_matter;

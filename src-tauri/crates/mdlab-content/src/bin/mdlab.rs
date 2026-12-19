@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use jmc_render::{
+    render_markdown_with_options, MathEngineConfig, MathOutputMode, RawHtmlPolicy, RenderOptions,
+};
 use mdlab_content::{
     validate_workspace, LintRule, LintRuleConfig, Severity, WorkspaceValidationOptions,
-};
-use mdlab_render::{
-    render_markdown_with_options, MathEngineConfig, MathOutputMode, RawHtmlPolicy, RenderOptions,
 };
 
 fn main() -> ExitCode {

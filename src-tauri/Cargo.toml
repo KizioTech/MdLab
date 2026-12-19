@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/mdlab-content", "crates/mdlab-render"]
+members = ["crates/mdlab-content"]
 resolver = "2"
 
 [package]
@@ -25,7 +25,7 @@ serde_json = "1"
 thiserror = "2"
 comrak = "0.36"
 mdlab-content = { path = "crates/mdlab-content" }
-mdlab-render = { path = "crates/mdlab-render" }
+jmc-render = { path = "../../jmc-academics/crates/jmc-render" }
 tokio = { version = "1", features = ["rt-multi-thread", "fs", "sync", "macros", "time", "process"] }
 walkdir = "2"
 notify = "7"

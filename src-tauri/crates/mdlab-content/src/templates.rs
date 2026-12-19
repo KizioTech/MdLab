@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use mdlab_render::{render_markdown_with_options, RenderOptions};
+use jmc_render::{render_markdown_with_options, RenderOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use walkdir::WalkDir;
