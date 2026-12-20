@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "JMC Academics front matter (DRAFT v0.2)",
-  "description": "Metadata block at the top of every content Markdown file. Unknown fields are errors. Allowed values for academic_level and resource_type are still to be agreed (see docs/decisions.md).",
+  "title": "JMC Academics front matter (v0.2)",
+  "description": "Metadata block at the top of every content Markdown file. Unknown fields are errors. academic_level is any lowercase slug; resource_type is one of the eight values below.",
   "type": "object",
   "additionalProperties": false,
   "required": [
