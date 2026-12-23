@@ -1,5 +1,13 @@
 # Release Notes & Changelog
 
+## v0.4.0 — 2026-12-23
+
+A new ribbon toolbar, stricter validation and tidier previews for **MarkdownLab**.
+
+### Highlights
+- **Ribbon Toolbar:** Replaced the toolbar with an Office-style ribbon, with tabbed command groups, quick-access commands, command search, recent projects and a collapsible body.
+- **Validation Enforcement:** Validation rules are now enforced, so documents that break them are no longer treated as valid.
+- **Centered Graphs and Tables:** Graphs, diagrams and tables are now centered automatically in Preview.
 ## v0.3.0 — 2026-12-15
 
 Major structured-document authoring, shared rendering/validation library, CLI toolchain, and workspace workflow release for **MarkdownLab**.
